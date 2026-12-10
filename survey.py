@@ -121,8 +121,27 @@ if admin_code:
 
         st.divider()
         st.subheader("📂 Fragen aus Excel importieren")
-        uploaded_file = st.file_uploader("Excel-Datei (.xlsx)", type=["xlsx", "xls"])
-        if uploaded_file and st.button("📥 Excel einlesen", use_container_width=True):
+
+        # 1. Excel-Vorlage im Speicher erzeugen & zum Download anbieten
+        sample_df = pd.DataFrame([
+            {"Typ": "MC", "Frage": "Wie hat euch der Einstieg gefallen?", "Optionen": "Super, Gut, Geht so"},
+            {"Typ": "WOLKE", "Frage": "Welches Wort fällt euch spontan ein?", "Optionen": ""},
+            {"Typ": "SKALA", "Frage": "Wie viele Personen sind heute hier?", "Optionen": "0, 200"},
+            {"Typ": "TEXT", "Frage": "Was wünscht ihr euch für das nächste Mal?", "Optionen": ""}
+        ])
+        excel_buf = io.BytesIO()
+        sample_df.to_excel(excel_buf, index=False, engine="openpyxl")
+        st.download_button(
+            label="📥 Excel-Vorlage herunterladen",
+            data=excel_buf.getvalue(),
+            file_name="umfrage_vorlage.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True
+        )
+
+        # 2. Excel-Datei hochladen & einlesen
+        uploaded_file = st.file_uploader("Ausgefüllte Excel-Datei (.xlsx)", type=["xlsx", "xls"])
+        if uploaded_file and st.button("📤 Excel einlesen", use_container_width=True):
             df_in = pd.read_excel(uploaded_file)
             imported_count = 0
             for _, row in df_in.iterrows():
