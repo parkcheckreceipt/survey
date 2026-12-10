@@ -1,0 +1,5 @@
+streamlit>=1.37.0
+qrcode[pil]
+wordcloud
+matplotlib
+pandas
