@@ -9,19 +9,19 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from wordcloud import WordCloud
 
-st.set_page_config(page_title="Klassen-Quiz & Umfrage", page_icon="📊", layout="wide")
-DB_FILE = "quiz_daten.db"
+st.set_page_config(page_title="Live-Umfrage", page_icon="📊", layout="wide")
+DB_FILE = "umfrage_daten.db"
 
 def init_db():
     conn = sqlite3.connect(DB_FILE, check_same_thread=False)
     c = conn.cursor()
-    c.execute('''CREATE TABLE IF NOT EXISTS rooms (
+    c.execute('''CREATE TABLE IF NOT EXISTS surveys (
                     code TEXT PRIMARY KEY,
                     active_q_id INTEGER
                 )''')
     c.execute('''CREATE TABLE IF NOT EXISTS questions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    room_code TEXT,
+                    survey_code TEXT,
                     q_type TEXT,
                     q_text TEXT,
                     options TEXT
@@ -29,7 +29,7 @@ def init_db():
     c.execute('''CREATE TABLE IF NOT EXISTS responses (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     question_id INTEGER,
-                    student_id TEXT,
+                    participant_id TEXT,
                     answer TEXT
                 )''')
     conn.commit()
@@ -37,7 +37,7 @@ def init_db():
 
 conn = init_db()
 
-def generate_room_code():
+def generate_survey_code():
     return ''.join(random.choices(string.digits, k=4))
 
 def generate_qr(url):
@@ -49,31 +49,31 @@ def generate_qr(url):
     img.save(buf, format="PNG")
     return buf.getvalue()
 
-if "student_id" not in st.session_state:
-    st.session_state.student_id = ''.join(random.choices(string.ascii_letters + string.digits, k=12))
+if "participant_id" not in st.session_state:
+    st.session_state.participant_id = ''.join(random.choices(string.ascii_letters + string.digits, k=12))
 
-host_code = str(st.query_params["host"]).strip() if "host" in st.query_params else None
+admin_code = str(st.query_params["admin"]).strip() if "admin" in st.query_params else None
 
-# 1. BEAMER / ADMIN-ANSICHT (HOST)
-if host_code:
+# 1. ADMINISTRATOR-ANSICHT (PRÄSENTATIONSBILDSCHIRM)
+if admin_code:
     c = conn.cursor()
-    c.execute("SELECT active_q_id FROM rooms WHERE code = ?", (host_code,))
-    room = c.fetchone()
+    c.execute("SELECT active_q_id FROM surveys WHERE code = ?", (admin_code,))
+    survey = c.fetchone()
     
-    if not room:
-        st.error("Dieser Raum existiert nicht (mehr).")
+    if not survey:
+        st.error("Diese Umfrage existiert nicht (mehr).")
         if st.button("Zurück zur Startseite"):
             st.query_params.clear()
             st.rerun()
         st.stop()
 
-    active_q_id = room[0]
+    active_q_id = survey[0]
 
     with st.sidebar:
-        st.header(f"🔑 Raum-Code: {host_code}")
-        base_url = st.text_input("Deine App-URL (für QR-Code):", value="https://streamlit.app")
-        join_url = f"{base_url.rstrip('/')}/?room={host_code}"
-        st.image(generate_qr(join_url), caption="Klasse scannt diesen Code")
+        st.header(f"🔑 Umfrage-Code: {admin_code}")
+        base_url = st.text_input("App-URL (für QR-Code):", value="https://streamlit.app")
+        join_url = f"{base_url.rstrip('/')}/?code={admin_code}"
+        st.image(generate_qr(join_url), caption="Teilnehmer scannen diesen Code")
         st.code(join_url, language=None)
         
         st.divider()
@@ -84,7 +84,7 @@ if host_code:
             "Schätzfrage (Skala)", 
             "Offener Text"
         ])
-        q_text = st.text_input("Deine Frage:")
+        q_text = st.text_input("Frage:")
         
         options_data = {}
         if q_type == "Multiple-Choice":
@@ -98,10 +98,10 @@ if host_code:
 
         if st.button("🚀 Frage live schalten", type="primary", use_container_width=True):
             if q_text:
-                c.execute("INSERT INTO questions (room_code, q_type, q_text, options) VALUES (?, ?, ?, ?)",
-                          (host_code, q_type, q_text, json.dumps(options_data)))
+                c.execute("INSERT INTO questions (survey_code, q_type, q_text, options) VALUES (?, ?, ?, ?)",
+                          (admin_code, q_type, q_text, json.dumps(options_data)))
                 new_q_id = c.lastrowid
-                c.execute("UPDATE rooms SET active_q_id = ? WHERE code = ?", (new_q_id, host_code))
+                c.execute("UPDATE surveys SET active_q_id = ? WHERE code = ?", (new_q_id, admin_code))
                 conn.commit()
                 st.rerun()
             else:
@@ -109,17 +109,17 @@ if host_code:
 
         st.divider()
         if st.button("⏸️ Pause / Warteraum zeigen", use_container_width=True):
-            c.execute("UPDATE rooms SET active_q_id = NULL WHERE code = ?", (host_code,))
+            c.execute("UPDATE surveys SET active_q_id = NULL WHERE code = ?", (admin_code,))
             conn.commit()
             st.rerun()
     if not active_q_id:
-        st.title(f"Willkommen bei Umfrage `{host_code}` 👋")
+        st.title(f"Willkommen zur Umfrage `{admin_code}` 👋")
         col1, col2 = st.columns([2, 1])
         with col1:
             st.markdown(f"""
-            ### So machst du mit:
+            ### So nimmst du teil:
             1. Öffne am Smartphone oder Tablet: **{base_url}**
-            2. Gib den Umfrage-Code **`{host_code}`** ein *(oder scanne den QR-Code)*
+            2. Gib den Umfrage-Code **`{admin_code}`** ein *(oder scanne den QR-Code)*
             3. Warte, bis die erste Frage erscheint!
             """)
         with col2:
@@ -130,7 +130,7 @@ if host_code:
         q_type, q_text, q_opts = q_row[0], q_row[1], json.loads(q_row[2])
 
         st.title(f"❓ {q_text}")
-        st.caption(f"Raum-Code: {host_code} | Typ: {q_type}")
+        st.caption(f"Umfrage-Code: {admin_code} | Typ: {q_type}")
 
         @st.fragment(run_every="2s")
         def show_live_results():
@@ -140,7 +140,7 @@ if host_code:
             st.metric("Eingegangene Antworten", len(answers))
             
             if not answers:
-                st.info("Warte auf Antworten der Klasse...")
+                st.info("Warte auf Antworten der Teilnehmer...")
                 return
 
             if q_type == "Multiple-Choice":
@@ -160,7 +160,7 @@ if host_code:
             elif q_type == "Schätzfrage (Skala)":
                 nums = [float(a) for a in answers]
                 avg = sum(nums) / len(nums)
-                st.subheader(f"📊 Durchschnitt der Klasse: **{avg:.1f}**")
+                st.subheader(f"📊 Durchschnitt: **{avg:.1f}**")
                 df = pd.DataFrame(nums, columns=["Schätzung"])
                 st.bar_chart(df["Schätzung"].value_counts().sort_index(), height=350)
 
@@ -172,105 +172,108 @@ if host_code:
 
         show_live_results()
 
-# 2. Teilnehmer-ANSICHT & STARTSEITE
+# 2. TEILNEHMER-ANSICHT & STARTSEITE
 else:
-    room_code = str(st.query_params["room"]).strip() if "room" in st.query_params else None
+    survey_code = str(st.query_params.get("code", "")).strip()
+    
+    survey_exists = False
+    if survey_code:
+        c = conn.cursor()
+        c.execute("SELECT active_q_id FROM surveys WHERE code = ?", (survey_code,))
+        if c.fetchone():
+            survey_exists = True
 
-    if not room_code:
-        st.title("📊 Umfrage")
+    if not survey_exists:
+        st.title("📊 Live-Umfrage")
+        if survey_code:
+            st.warning(f"Umfrage `{survey_code}` wurde nicht gefunden (evtl. wurde die App neu gestartet).")
+            
         col1, col2 = st.columns(2)
         with col1:
-            st.subheader("🎓 Teilnehmer")
-            code_input = st.text_input("4-stelliger Code:", max_chars=4, placeholder="z.B. 4829")
-            if st.button("Umfrage beitreten", type="primary", use_container_width=True):
+            st.subheader("🙋 Für Teilnehmer")
+            code_input = st.text_input("4-stelliger Umfrage-Code:", value=survey_code, max_chars=4, placeholder="z.B. 4829")
+            if st.button("Teilnehmen", type="primary", use_container_width=True):
                 c = conn.cursor()
-                c.execute("SELECT code FROM rooms WHERE code = ?", (code_input.strip(),))
+                c.execute("SELECT code FROM surveys WHERE code = ?", (code_input.strip(),))
                 if c.fetchone():
-                    st.query_params["room"] = code_input.strip()
+                    st.query_params["code"] = code_input.strip()
                     st.rerun()
                 else:
-                    st.error("Raum-Code nicht gefunden.")
+                    st.error("Umfrage-Code nicht gefunden.")
 
         with col2:
-            st.subheader("👩‍🏫 Administrator")
-            st.write("Starte eine neue Umfrage (für Beamer-Ansicht).")
+            st.subheader("⚙️ Für Administratoren")
+            st.write("Starte eine neue Umfrage für deinen Präsentationsbildschirm.")
             if st.button("Neue Umfrage erstellen", use_container_width=True):
-                new_code = generate_room_code()
+                new_code = generate_survey_code()
                 c = conn.cursor()
-                c.execute("INSERT INTO rooms (code, active_q_id) VALUES (?, NULL)", (new_code,))
+                c.execute("INSERT INTO surveys (code, active_q_id) VALUES (?, NULL)", (new_code,))
                 conn.commit()
-                st.query_params["host"] = new_code
+                st.query_params["admin"] = new_code
                 st.rerun()
 
     else:
-        c = conn.cursor()
-        c.execute("SELECT active_q_id FROM rooms WHERE code = ?", (room_code,))
-        room = c.fetchone()
-
-        if not room:
-            st.error("Diese Umfrage existiert nicht mehr.")
-            if st.button("Zurück"):
-                st.query_params.clear()
-                st.rerun()
-            st.stop()
-
-        st.caption(f"Verbunden mit Umfrage: **{room_code}**")
+        st.caption(f"Verbunden mit Umfrage: **{survey_code}**")
 
         @st.fragment(run_every="2s")
-        def student_view():
-            c_stu = conn.cursor()
-            c_stu.execute("SELECT active_q_id FROM rooms WHERE code = ?", (room_code,))
-            curr_q_id = c_stu.fetchone()[0]
+        def participant_view():
+            c_part = conn.cursor()
+            c_part.execute("SELECT active_q_id FROM surveys WHERE code = ?", (survey_code,))
+            res = c_part.fetchone()
+            if not res:
+                st.error("Die Umfrage wurde beendet.")
+                return
+            curr_q_id = res[0]
 
             if not curr_q_id:
-                st.info("⏳ Bitte warten – Admin bereitet gerade die nächste Frage vor...")
+                st.info("⏳ Bitte warten – der Administrator bereitet gerade die nächste Frage vor...")
                 return
 
-            c_stu.execute("SELECT q_type, q_text, options FROM questions WHERE id = ?", (curr_q_id,))
-            q_row = c_stu.fetchone()
+            c_part.execute("SELECT q_type, q_text, options FROM questions WHERE id = ?", (curr_q_id,))
+            q_row = c_part.fetchone()
             q_type, q_text, q_opts = q_row[0], q_row[1], json.loads(q_row[2])
 
             st.subheader(q_text)
 
-            c_stu.execute("SELECT answer FROM responses WHERE question_id = ? AND student_id = ?",
-                          (curr_q_id, st.session_state.student_id))
-            existing = c_stu.fetchone()
+            c_part.execute("SELECT answer FROM responses WHERE question_id = ? AND participant_id = ?",
+                           (curr_q_id, st.session_state.participant_id))
+            existing = c_part.fetchone()
 
             if existing:
                 st.success(f"✅ Deine Antwort wurde gesendet: **{existing[0]}**")
-                st.caption("Schau jetzt auf den Grossbildschirm! Die Seite aktualisiert sich bei der nächsten Frage automatisch.")
+                st.caption("Schau jetzt auf den Präsentationsbildschirm! Die Seite aktualisiert sich bei der nächsten Frage automatisch.")
                 return
 
             if q_type == "Multiple-Choice":
                 for choice in q_opts.get("choices", []):
                     if st.button(choice, use_container_width=True):
-                        c_stu.execute("INSERT INTO responses (question_id, student_id, answer) VALUES (?, ?, ?)",
-                                      (curr_q_id, st.session_state.student_id, choice))
+                        c_part.execute("INSERT INTO responses (question_id, participant_id, answer) VALUES (?, ?, ?)",
+                                       (curr_q_id, st.session_state.participant_id, choice))
                         conn.commit()
                         st.rerun()
 
             elif q_type == "Wortwolke":
                 word = st.text_input("Dein Wort (1–2 Wörter):", max_chars=30)
                 if st.button("Absenden", type="primary", use_container_width=True) and word.strip():
-                    c_stu.execute("INSERT INTO responses (question_id, student_id, answer) VALUES (?, ?, ?)",
-                                  (curr_q_id, st.session_state.student_id, word.strip()))
+                    c_part.execute("INSERT INTO responses (question_id, participant_id, answer) VALUES (?, ?, ?)",
+                                   (curr_q_id, st.session_state.participant_id, word.strip()))
                     conn.commit()
                     st.rerun()
 
             elif q_type == "Schätzfrage (Skala)":
                 val = st.slider("Deine Schätzung:", min_value=int(q_opts["min"]), max_value=int(q_opts["max"]))
                 if st.button("Schätzung absenden", type="primary", use_container_width=True):
-                    c_stu.execute("INSERT INTO responses (question_id, student_id, answer) VALUES (?, ?, ?)",
-                                  (curr_q_id, st.session_state.student_id, str(val)))
+                    c_part.execute("INSERT INTO responses (question_id, participant_id, answer) VALUES (?, ?, ?)",
+                                   (curr_q_id, st.session_state.participant_id, str(val)))
                     conn.commit()
                     st.rerun()
 
             elif q_type == "Offener Text":
                 txt = st.text_area("Deine Antwort:", max_chars=250)
                 if st.button("Antwort absenden", type="primary", use_container_width=True) and txt.strip():
-                    c_stu.execute("INSERT INTO responses (question_id, student_id, answer) VALUES (?, ?, ?)",
-                                  (curr_q_id, st.session_state.student_id, txt.strip()))
+                    c_part.execute("INSERT INTO responses (question_id, participant_id, answer) VALUES (?, ?, ?)",
+                                   (curr_q_id, st.session_state.participant_id, txt.strip()))
                     conn.commit()
                     st.rerun()
 
-        student_view()
+        participant_view()
