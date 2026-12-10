@@ -120,42 +120,38 @@ if admin_code:
             st.rerun()
 
         st.divider()
-        st.subheader("📂 Fragen importieren (.txt / .pdf)")
-        uploaded_file = st.file_uploader("Datei hochladen", type=["txt", "pdf"])
-        if uploaded_file and st.button("📥 Fragen einlesen", use_container_width=True):
-            raw_text = ""
-            if uploaded_file.name.endswith(".txt"):
-                raw_text = uploaded_file.read().decode("utf-8")
-            elif uploaded_file.name.endswith(".pdf"):
-                reader = PdfReader(uploaded_file)
-                for page in reader.pages:
-                    raw_text += page.extract_text() + "\n"
-            
+        st.subheader("📂 Fragen aus Excel importieren")
+        uploaded_file = st.file_uploader("Excel-Datei (.xlsx)", type=["xlsx", "xls"])
+        if uploaded_file and st.button("📥 Excel einlesen", use_container_width=True):
+            df_in = pd.read_excel(uploaded_file)
             imported_count = 0
-            for line in raw_text.splitlines():
-                parts = [p.strip() for p in line.split("|")]
-                if len(parts) >= 2:
-                    t_raw, q_txt = parts[0].upper(), parts[1]
-                    if t_raw == "MC" and len(parts) >= 3:
-                        choices = [x.strip() for x in parts[2].split(",") if x.strip()]
-                        c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, is_done) VALUES (?, ?, ?, ?, 0)",
-                                  (admin_code, "Multiple-Choice", q_txt, json.dumps({"choices": choices})))
-                        imported_count += 1
-                    elif t_raw == "WOLKE":
-                        c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, is_done) VALUES (?, ?, ?, ?, 0)",
-                                  (admin_code, "Wortwolke", q_txt, json.dumps({})))
-                        imported_count += 1
-                    elif t_raw == "SKALA":
-                        bounds = [int(x.strip()) for x in parts[2].split(",")] if len(parts) >= 3 else [0, 100]
-                        c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, is_done) VALUES (?, ?, ?, ?, 0)",
-                                  (admin_code, "Schätzfrage (Skala)", q_txt, json.dumps({"min": bounds[0], "max": bounds[1]})))
-                        imported_count += 1
-                    elif t_raw == "TEXT":
-                        c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, is_done) VALUES (?, ?, ?, ?, 0)",
-                                  (admin_code, "Offener Text", q_txt, json.dumps({})))
-                        imported_count += 1
+            for _, row in df_in.iterrows():
+                if pd.isna(row.iloc[0]) or pd.isna(row.iloc[1]):
+                    continue
+                t_raw = str(row.iloc[0]).strip().upper()
+                q_txt = str(row.iloc[1]).strip()
+                opt_raw = str(row.iloc[2]).strip() if len(row) > 2 and not pd.isna(row.iloc[2]) else ""
+
+                if t_raw == "MC" and opt_raw:
+                    choices = [x.strip() for x in opt_raw.split(",") if x.strip()]
+                    c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, is_done) VALUES (?, ?, ?, ?, 0)",
+                              (admin_code, "Multiple-Choice", q_txt, json.dumps({"choices": choices})))
+                    imported_count += 1
+                elif t_raw == "WOLKE":
+                    c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, is_done) VALUES (?, ?, ?, ?, 0)",
+                              (admin_code, "Wortwolke", q_txt, json.dumps({})))
+                    imported_count += 1
+                elif t_raw == "SKALA":
+                    bounds = [int(float(x.strip())) for x in opt_raw.split(",")] if opt_raw else [0, 100]
+                    c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, is_done) VALUES (?, ?, ?, ?, 0)",
+                              (admin_code, "Schätzfrage (Skala)", q_txt, json.dumps({"min": bounds[0], "max": bounds[1]})))
+                    imported_count += 1
+                elif t_raw == "TEXT":
+                    c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, is_done) VALUES (?, ?, ?, ?, 0)",
+                              (admin_code, "Offener Text", q_txt, json.dumps({})))
+                    imported_count += 1
             conn.commit()
-            st.success(f"{imported_count} Fragen importiert!")
+            st.success(f"{imported_count} Fragen aus Excel importiert!")
             st.rerun()
 
         c.execute("SELECT id, q_type, q_text FROM questions WHERE survey_code = ? ORDER BY id ASC", (admin_code,))
