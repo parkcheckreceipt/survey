@@ -33,10 +33,10 @@ def init_db():
                     participant_id TEXT,
                     answer TEXT
                 )''')
-        try:
-        c.execute("ALTER TABLE questions ADD COLUMN is_done INTEGER DEFAULT 0")
-    except:
-        pass
+     try:
+     c.execute("ALTER TABLE questions ADD COLUMN is_done INTEGER DEFAULT 0")
+     except:
+       pass
 
     conn.commit()
     return conn
