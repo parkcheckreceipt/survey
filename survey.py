@@ -10,6 +10,8 @@ import matplotlib.pyplot as plt
 from wordcloud import WordCloud
 from pypdf import PdfReader
 from openpyxl.worksheet.datavalidation import DataValidation
+import base64
+
 
 st.set_page_config(page_title="Live-Umfrage & Quiz", page_icon="📊", layout="wide")
 DB_FILE = "umfrage_daten.db"
@@ -254,6 +256,30 @@ if admin_code:
                 c.execute("DELETE FROM questions WHERE survey_code = ?", (admin_code,))
                 conn.commit()
                 st.rerun()
+
+        st.divider()
+        st.subheader("🖼️ Hintergrundbild")
+        bg_file = st.file_uploader("Bild hochladen (JPG/PNG)", type=["jpg", "jpeg", "png"], key="bg_uploader")
+        if bg_file:
+            b64_img = base64.b64encode(bg_file.read()).decode()
+            mime_type = bg_file.type
+            st.markdown(f"""
+                <style>
+                .stApp {{
+                    background-image: linear-gradient(rgba(0, 0, 0, 0.45), rgba(0, 0, 0, 0.45)), url("data:{mime_type};base64,{b64_img}");
+                    background-size: cover;
+                    background-position: center;
+                    background-attachment: fixed;
+                }}
+                .block-container {{
+                    background-color: rgba(255, 255, 255, 0.92);
+                    border-radius: 14px;
+                    padding: 2rem;
+                    margin-top: 1.5rem;
+                }}
+                </style>
+            """, unsafe_allow_html=True)
+    
     # --- HAUPTBEREICH: WARTERAUM, RANGLISTE ODER AKTIVE FRAGE ---
     if not active_q_id:
         st.title(f"Willkommen zur Umfrage `{admin_code}` 👋")
@@ -323,14 +349,56 @@ if admin_code:
         st.title(f"❓ {q_text}")
         st.caption(f"Umfrage-Code: {admin_code} | Typ: {q_type}")
 
-        show_solution = False
+        reveal_results = True
         if q_corr:
-            show_solution = st.toggle("👁️ Richtige Lösung auf dem Bildschirm einblenden")
-            if show_solution:
+            reveal_results = st.toggle("👁️ Auswertung & richtige Lösung einblenden", value=False)
+            if reveal_results:
                 st.success(f"✅ Richtige Antwort: **{q_corr}**")
 
         @st.fragment(run_every="2s")
         def show_live_results():
+            c_live = conn.cursor()
+            c_live.execute("SELECT answer FROM responses WHERE question_id = ?", (active_q_id,))
+            answers = [r[0] for r in c_live.fetchall()]
+            st.metric("Eingegangene Antworten", len(answers))
+            
+            if not answers:
+                st.info("Warte auf Antworten der Teilnehmer...")
+                return
+
+            if q_corr and not reveal_results:
+                st.info("🔒 Die Antworten werden gesammelt – klicke oben auf den Schalter, um die Auswertung aufzudecken!")
+                return
+
+            if q_type == "Multiple-Choice":
+                counts = {choice: answers.count(choice) for choice in q_opts.get("choices", [])}
+                df = pd.DataFrame(list(counts.items()), columns=["Antwort", "Stimmen"])
+                st.bar_chart(df.set_index("Antwort"), height=400)
+
+            elif q_type == "Wortwolke":
+                text = " ".join(answers)
+                wc = WordCloud(width=900, height=450, background_color="white", colormap="viridis").generate(text)
+                fig, ax = plt.subplots(figsize=(10, 5))
+                ax.imshow(wc, interpolation='bilinear')
+                ax.axis("off")
+                st.pyplot(fig)
+                plt.close(fig)
+
+            elif q_type == "Schätzfrage (Skala)":
+                nums = [float(a) for a in answers]
+                avg = sum(nums) / len(nums)
+                st.subheader(f"📊 Durchschnitt: **{avg:.1f}**")
+                df = pd.DataFrame(nums, columns=["Schätzung"])
+                st.bar_chart(df["Schätzung"].value_counts().sort_index(), height=350)
+
+            elif q_type == "Offener Text":
+                cols = st.columns(3)
+                for idx, ans in enumerate(reversed(answers)):
+                    with cols[idx % 3]:
+                        st.info(ans)
+
+        show_live_results()
+
             c_live = conn.cursor()
             c_live.execute("SELECT answer FROM responses WHERE question_id = ?", (active_q_id,))
             answers = [r[0] for r in c_live.fetchall()]
