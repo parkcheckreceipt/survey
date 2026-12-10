@@ -8,6 +8,7 @@ import qrcode
 import pandas as pd
 import matplotlib.pyplot as plt
 from wordcloud import WordCloud
+from streamlit.web.server.websocket_headers import _get_websocket_headers
 
 st.set_page_config(page_title="Live-Umfrage", page_icon="📊", layout="wide")
 DB_FILE = "umfrage_daten.db"
@@ -71,7 +72,10 @@ if admin_code:
 
     with st.sidebar:
         st.header(f"🔑 Umfrage-Code: {admin_code}")
-        base_url = st.text_input("App-URL (für QR-Code):", value="https://streamlit.app")
+        host_header = st.context.headers.get("Host", "survey-j2xtiagyye3rowvxrwpkt.streamlit.app")
+        detected_url = f"https://{host_header}"
+        base_url = st.text_input("App-URL (für QR-Code):", value=detected_url)
+
         join_url = f"{base_url.rstrip('/')}/?code={admin_code}"
         st.image(generate_qr(join_url), caption="Teilnehmer scannen diesen Code")
         st.code(join_url, language=None)
