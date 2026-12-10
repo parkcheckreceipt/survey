@@ -572,9 +572,6 @@ else:
                 if st.button("Antwort absenden", type="primary", use_container_width=True) and txt.strip():
                     save_answer(txt.strip())
 
-        participant_view()
-
-
         def participant_view():
             c_part = conn.cursor()
             c_part.execute("SELECT active_q_id FROM surveys WHERE code = ?", (survey_code,))
