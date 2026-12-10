@@ -52,7 +52,7 @@ def generate_qr(url):
 if "student_id" not in st.session_state:
     st.session_state.student_id = ''.join(random.choices(string.ascii_letters + string.digits, k=12))
 
-host_code = st.query_params.get("host", None)
+host_code = str(st.query_params["host"]).strip() if "host" in st.query_params else None
 
 # 1. BEAMER / ADMIN-ANSICHT (HOST)
 if host_code:
