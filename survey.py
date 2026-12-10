@@ -408,10 +408,13 @@ if admin_code:
             c_live.execute("SELECT answer FROM responses WHERE question_id = ?", (active_q_id,))
             answers = [r[0] for r in c_live.fetchall()]
             st.metric("Eingegangene Antworten", len(answers))
-
             
             if not answers:
                 st.info("Warte auf Antworten der Teilnehmer...")
+                return
+            is_revealed = st.session_state.get(f"reveal_{active_q_id}", False)
+            if q_corr and str(q_corr).strip() != "" and not is_revealed:
+                st.info("🔒 Antworten werden gesammelt – lege oben den Schalter um, sobald alle abgestimmt haben!")
                 return
 
             if q_type == "Multiple-Choice":
