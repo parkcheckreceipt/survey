@@ -54,7 +54,7 @@ if "student_id" not in st.session_state:
 
 host_code = st.query_params.get("host", None)
 
-# 1. BEAMER / LEHRPERSON-ANSICHT (HOST)
+# 1. BEAMER / ADMIN-ANSICHT (HOST)
 if host_code:
     c = conn.cursor()
     c.execute("SELECT active_q_id FROM rooms WHERE code = ?", (host_code,))
@@ -113,13 +113,13 @@ if host_code:
             conn.commit()
             st.rerun()
     if not active_q_id:
-        st.title(f"Willkommen im Klassenraum `{host_code}` 👋")
+        st.title(f"Willkommen bei Umfrage `{host_code}` 👋")
         col1, col2 = st.columns([2, 1])
         with col1:
             st.markdown(f"""
             ### So machst du mit:
             1. Öffne am Smartphone oder Tablet: **{base_url}**
-            2. Gib den Raum-Code **`{host_code}`** ein *(oder scanne den QR-Code)*
+            2. Gib den Umfrage-Code **`{host_code}`** ein *(oder scanne den QR-Code)*
             3. Warte, bis die erste Frage erscheint!
             """)
         with col2:
@@ -172,17 +172,17 @@ if host_code:
 
         show_live_results()
 
-# 2. SCHÜLER-ANSICHT & STARTSEITE
+# 2. Teilnehmer-ANSICHT & STARTSEITE
 else:
     room_code = st.query_params.get("room", None)
 
     if not room_code:
-        st.title("📊 Klassen-Umfrage")
+        st.title("📊 Umfrage")
         col1, col2 = st.columns(2)
         with col1:
-            st.subheader("🎓 Für Schülerinnen & Schüler")
-            code_input = st.text_input("4-stelliger Raum-Code:", max_chars=4, placeholder="z.B. 4829")
-            if st.button("Raum beitreten", type="primary", use_container_width=True):
+            st.subheader("🎓 Teilnehmer")
+            code_input = st.text_input("4-stelliger Code:", max_chars=4, placeholder="z.B. 4829")
+            if st.button("Umfrage beitreten", type="primary", use_container_width=True):
                 c = conn.cursor()
                 c.execute("SELECT code FROM rooms WHERE code = ?", (code_input.strip(),))
                 if c.fetchone():
@@ -192,9 +192,9 @@ else:
                     st.error("Raum-Code nicht gefunden.")
 
         with col2:
-            st.subheader("👩‍🏫 Für Lehrpersonen")
-            st.write("Starte einen neuen Raum für deine Klasse (für Beamer-Ansicht).")
-            if st.button("Neuen Klassenraum erstellen", use_container_width=True):
+            st.subheader("👩‍🏫 Administrator")
+            st.write("Starte eine neue Umfrage (für Beamer-Ansicht).")
+            if st.button("Neue Umfrage erstellen", use_container_width=True):
                 new_code = generate_room_code()
                 c = conn.cursor()
                 c.execute("INSERT INTO rooms (code, active_q_id) VALUES (?, NULL)", (new_code,))
@@ -208,13 +208,13 @@ else:
         room = c.fetchone()
 
         if not room:
-            st.error("Dieser Raum existiert nicht mehr.")
+            st.error("Diese Umfrage existiert nicht mehr.")
             if st.button("Zurück"):
                 st.query_params.clear()
                 st.rerun()
             st.stop()
 
-        st.caption(f"Verbunden mit Raum: **{room_code}**")
+        st.caption(f"Verbunden mit Umfrage: **{room_code}**")
 
         @st.fragment(run_every="2s")
         def student_view():
@@ -223,7 +223,7 @@ else:
             curr_q_id = c_stu.fetchone()[0]
 
             if not curr_q_id:
-                st.info("⏳ Bitte warten – die Lehrperson bereitet gerade die nächste Frage vor...")
+                st.info("⏳ Bitte warten – Admin bereitet gerade die nächste Frage vor...")
                 return
 
             c_stu.execute("SELECT q_type, q_text, options FROM questions WHERE id = ?", (curr_q_id,))
