@@ -300,7 +300,7 @@ if admin_code:
                      FROM responses r
                      JOIN questions q ON r.question_id = q.id
                      WHERE q.survey_code = ?
-                     GROUP BY r.participant_id, r.participant_name
+                     GROUP BY r.participant_name
                      ORDER BY total_pts DESC, hits DESC''', (admin_code,))
         ranking = c.fetchall()
         if not ranking:
@@ -449,7 +449,10 @@ if admin_code:
 # 2. TEILNEHMER-ANSICHT & STARTSEITE
 else:
     survey_code = str(st.query_params.get("code", "")).strip()
-    
+    url_name = str(st.query_params.get("name", "")).strip()
+    if url_name and not st.session_state.participant_name:
+        st.session_state.participant_name = url_name
+
     survey_exists = False
     if survey_code:
         c = conn.cursor()
@@ -474,8 +477,10 @@ else:
                     c = conn.cursor()
                     c.execute("SELECT code FROM surveys WHERE code = ?", (code_input.strip(),))
                     if c.fetchone():
-                        st.session_state.participant_name = name_input.strip()
+                        clean_name = name_input.strip()
+                        st.session_state.participant_name = clean_name
                         st.query_params["code"] = code_input.strip()
+                        st.query_params["name"] = clean_name
                         st.rerun()
                     else:
                         st.error("Umfrage-Code nicht gefunden.")
@@ -492,13 +497,14 @@ else:
                 st.rerun()
 
     else:
-        # Falls per QR-Code direkt im Raum gelandet, zuerst Namen abfragen
         if not st.session_state.participant_name:
             st.title(f"Willkommen zur Umfrage `{survey_code}` 👋")
             name_qr = st.text_input("Bitte gib kurz deinen Namen ein:", max_chars=25)
             if st.button("Los geht's!", type="primary", use_container_width=True):
                 if name_qr.strip():
-                    st.session_state.participant_name = name_qr.strip()
+                    clean_name = name_qr.strip()
+                    st.session_state.participant_name = clean_name
+                    st.query_params["name"] = clean_name
                     st.rerun()
                 else:
                     st.warning("Bitte einen Namen eingeben.")
@@ -507,6 +513,68 @@ else:
         st.caption(f"Umfrage: **{survey_code}** | Teilnehmer: **{st.session_state.participant_name}**")
 
         @st.fragment(run_every="2s")
+        def participant_view():
+            c_part = conn.cursor()
+            c_part.execute("SELECT active_q_id FROM surveys WHERE code = ?", (survey_code,))
+            res = c_part.fetchone()
+            if not res:
+                st.error("Die Umfrage wurde beendet.")
+                return
+            curr_q_id = res[0]
+
+            if not curr_q_id:
+                st.info("⏳ Bitte warten – der Administrator bereitet gerade die nächste Frage vor...")
+                return
+
+            if curr_q_id == -1:
+                st.success("🏆 Schau auf den Präsentationsbildschirm – dort läuft gerade die Siegerehrung!")
+                return
+
+            c_part.execute("SELECT q_type, q_text, options, correct_answer FROM questions WHERE id = ?", (curr_q_id,))
+            q_row = c_part.fetchone()
+            q_type, q_text, q_opts, q_corr = q_row[0], q_row[1], json.loads(q_row[2]), q_row[3]
+
+            st.subheader(q_text)
+
+            c_part.execute("SELECT answer, points FROM responses WHERE question_id = ? AND participant_name = ?",
+                           (curr_q_id, st.session_state.participant_name))
+            existing = c_part.fetchone()
+
+            if existing:
+                st.success(f"✅ Deine Antwort wurde gesendet: **{existing[0]}**")
+                st.caption("Schau auf den Präsentationsbildschirm! Bei der nächsten Frage geht es hier automatisch weiter.")
+                return
+
+            def save_answer(ans_val):
+                pts = calculate_points(q_type, ans_val, q_corr, q_opts)
+                c_part.execute("INSERT INTO responses (question_id, participant_id, participant_name, answer, points) VALUES (?, ?, ?, ?, ?)",
+                               (curr_q_id, st.session_state.participant_id, st.session_state.participant_name, str(ans_val), pts))
+                conn.commit()
+                st.rerun()
+
+            if q_type == "Multiple-Choice":
+                for choice in q_opts.get("choices", []):
+                    if st.button(choice, use_container_width=True):
+                        save_answer(choice)
+
+            elif q_type == "Wortwolke":
+                word = st.text_input("Dein Wort (1–2 Wörter):", max_chars=30)
+                if st.button("Absenden", type="primary", use_container_width=True) and word.strip():
+                    save_answer(word.strip())
+
+            elif q_type == "Schätzfrage (Skala)":
+                val = st.slider("Deine Schätzung:", min_value=int(q_opts["min"]), max_value=int(q_opts["max"]))
+                if st.button("Schätzung absenden", type="primary", use_container_width=True):
+                    save_answer(val)
+
+            elif q_type == "Offener Text":
+                txt = st.text_area("Deine Antwort:", max_chars=250)
+                if st.button("Antwort absenden", type="primary", use_container_width=True) and txt.strip():
+                    save_answer(txt.strip())
+
+        participant_view()
+
+
         def participant_view():
             c_part = conn.cursor()
             c_part.execute("SELECT active_q_id FROM surveys WHERE code = ?", (survey_code,))
