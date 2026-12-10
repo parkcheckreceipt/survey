@@ -9,6 +9,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from wordcloud import WordCloud
 from pypdf import PdfReader
+from openpyxl.worksheet.datavalidation import DataValidation
 
 st.set_page_config(page_title="Live-Umfrage", page_icon="📊", layout="wide")
 DB_FILE = "umfrage_daten.db"
@@ -122,7 +123,7 @@ if admin_code:
         st.divider()
         st.subheader("📂 Fragen aus Excel importieren")
 
-        # 1. Excel-Vorlage im Speicher erzeugen & zum Download anbieten
+        # 1. Excel-Vorlage inklusive Dropdown-Menü in Spalte A erzeugen
         sample_df = pd.DataFrame([
             {"Typ": "MC", "Frage": "Wie hat euch der Einstieg gefallen?", "Optionen": "Super, Gut, Geht so"},
             {"Typ": "WOLKE", "Frage": "Welches Wort fällt euch spontan ein?", "Optionen": ""},
@@ -130,7 +131,30 @@ if admin_code:
             {"Typ": "TEXT", "Frage": "Was wünscht ihr euch für das nächste Mal?", "Optionen": ""}
         ])
         excel_buf = io.BytesIO()
-        sample_df.to_excel(excel_buf, index=False, engine="openpyxl")
+        with pd.ExcelWriter(excel_buf, engine="openpyxl") as writer:
+            sample_df.to_excel(writer, index=False, sheet_name="Fragen")
+            ws = writer.sheets["Fragen"]
+            
+            # Spaltenbreiten angenehmer einstellen
+            ws.column_dimensions["A"].width = 14
+            ws.column_dimensions["B"].width = 45
+            ws.column_dimensions["C"].width = 35
+            
+            # Dropdown für Spalte A (Zeile 2 bis 100) hinzufügen
+            dv = DataValidation(type="list", formula1='"MC,WOLKE,SKALA,TEXT"', allow_blank=True)
+            dv.error = "Bitte wähle MC, WOLKE, SKALA oder TEXT aus der Liste."
+            dv.errorTitle = "Ungültiger Fragetyp"
+            ws.add_data_validation(dv)
+            dv.add("A2:A100")
+
+        st.download_button(
+            label="📥 Excel-Vorlage herunterladen",
+            data=excel_buf.getvalue(),
+            file_name="umfrage_vorlage.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True
+        )
+
         st.download_button(
             label="📥 Excel-Vorlage herunterladen",
             data=excel_buf.getvalue(),
@@ -176,15 +200,34 @@ if admin_code:
         c.execute("SELECT id, q_type, q_text FROM questions WHERE survey_code = ? ORDER BY id ASC", (admin_code,))
         all_qs = c.fetchall()
         if all_qs:
+            st.divider()
             st.subheader("📋 Vorbereitete Fragen")
             for q_id, qt, qtxt in all_qs:
-                btn_label = f"▶️ {qtxt[:25]}..." if len(qtxt) > 25 else f"▶️ {qtxt}"
-                if q_id == active_q_id:
-                    btn_label = f"🟢 AKTIV: {qtxt[:20]}..."
-                if st.button(btn_label, key=f"q_btn_{q_id}", use_container_width=True):
-                    c.execute("UPDATE surveys SET active_q_id = ? WHERE code = ?", (q_id, admin_code))
-                    conn.commit()
-                    st.rerun()
+                col_q, col_del = st.columns([5, 1])
+                with col_q:
+                    btn_label = f"▶️ {qtxt[:22]}..." if len(qtxt) > 22 else f"▶️ {qtxt}"
+                    if q_id == active_q_id:
+                        btn_label = f"🟢 {qtxt[:20]}..."
+                    if st.button(btn_label, key=f"q_btn_{q_id}", use_container_width=True):
+                        c.execute("UPDATE surveys SET active_q_id = ? WHERE code = ?", (q_id, admin_code))
+                        conn.commit()
+                        st.rerun()
+                with col_del:
+                    if st.button("🗑️", key=f"del_q_{q_id}", help="Frage löschen"):
+                        if q_id == active_q_id:
+                            c.execute("UPDATE surveys SET active_q_id = NULL WHERE code = ?", (admin_code,))
+                        c.execute("DELETE FROM responses WHERE question_id = ?", (q_id,))
+                        c.execute("DELETE FROM questions WHERE id = ?", (q_id,))
+                        conn.commit()
+                        st.rerun()
+
+            if st.button("🧹 Alle Fragen löschen", use_container_width=True):
+                c.execute("UPDATE surveys SET active_q_id = NULL WHERE code = ?", (admin_code,))
+                c.execute("DELETE FROM responses WHERE question_id IN (SELECT id FROM questions WHERE survey_code = ?)", (admin_code,))
+                c.execute("DELETE FROM questions WHERE survey_code = ?", (admin_code,))
+                conn.commit()
+                st.rerun()
+
     if not active_q_id:
         st.title(f"Willkommen zur Umfrage `{admin_code}` 👋")
         col1, col2 = st.columns([2, 1])
