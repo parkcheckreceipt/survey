@@ -350,8 +350,12 @@ if admin_code:
         st.caption(f"Umfrage-Code: {admin_code} | Typ: {q_type}")
 
         reveal_results = True
-        if q_corr:
-            reveal_results = st.toggle("👁️ Auswertung & richtige Lösung einblenden", value=False)
+        if q_corr and str(q_corr).strip() != "":
+            reveal_results = st.toggle(
+                "👁️ Auswertung & richtige Lösung einblenden",
+                value=False,
+                key=f"reveal_{active_q_id}"
+            )
             if reveal_results:
                 st.success(f"✅ Richtige Antwort: **{q_corr}**")
 
@@ -366,8 +370,9 @@ if admin_code:
                 st.info("Warte auf Antworten der Teilnehmer...")
                 return
 
-            if q_corr and not reveal_results:
-                st.info("🔒 Die Antworten werden gesammelt – klicke oben auf den Schalter, um die Auswertung aufzudecken!")
+            is_revealed = st.session_state.get(f"reveal_{active_q_id}", False)
+            if q_corr and str(q_corr).strip() != "" and not is_revealed:
+                st.info("🔒 Antworten werden gesammelt – lege oben den Schalter um, sobald alle abgestimmt haben!")
                 return
 
             if q_type == "Multiple-Choice":
