@@ -8,6 +8,7 @@ import qrcode
 import pandas as pd
 import matplotlib.pyplot as plt
 from wordcloud import WordCloud
+from pypdf import PdfReader
 
 st.set_page_config(page_title="Live-Umfrage", page_icon="📊", layout="wide")
 DB_FILE = "umfrage_daten.db"
@@ -32,6 +33,11 @@ def init_db():
                     participant_id TEXT,
                     answer TEXT
                 )''')
+        try:
+        c.execute("ALTER TABLE questions ADD COLUMN is_done INTEGER DEFAULT 0")
+    except:
+        pass
+
     conn.commit()
     return conn
 
@@ -115,6 +121,59 @@ if admin_code:
             c.execute("UPDATE surveys SET active_q_id = NULL WHERE code = ?", (admin_code,))
             conn.commit()
             st.rerun()
+        st.divider()
+        st.subheader("📂 Fragen importieren (.txt / .pdf)")
+        uploaded_file = st.file_uploader("Datei hochladen", type=["txt", "pdf"])
+        if uploaded_file and st.button("📥 Fragen einlesen", use_container_width=True):
+            raw_text = ""
+            if uploaded_file.name.endswith(".txt"):
+                raw_text = uploaded_file.read().decode("utf-8")
+            elif uploaded_file.name.endswith(".pdf"):
+                reader = PdfReader(uploaded_file)
+                for page in reader.pages:
+                    raw_text += page.extract_text() + "\n"
+            
+            imported_count = 0
+            for line in raw_text.splitlines():
+                parts = [p.strip() for p in line.split("|")]
+                if len(parts) >= 2:
+                    t_raw, q_txt = parts[0].upper(), parts[1]
+                    if t_raw == "MC" and len(parts) >= 3:
+                        choices = [x.strip() for x in parts[2].split(",") if x.strip()]
+                        c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, is_done) VALUES (?, ?, ?, ?, 0)",
+                                  (admin_code, "Multiple-Choice", q_txt, json.dumps({"choices": choices})))
+                        imported_count += 1
+                    elif t_raw == "WOLKE":
+                        c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, is_done) VALUES (?, ?, ?, ?, 0)",
+                                  (admin_code, "Wortwolke", q_txt, json.dumps({})))
+                        imported_count += 1
+                    elif t_raw == "SKALA":
+                        bounds = [int(x.strip()) for x in parts[2].split(",")] if len(parts) >= 3 else [0, 100]
+                        c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, is_done) VALUES (?, ?, ?, ?, 0)",
+                                  (admin_code, "Schätzfrage (Skala)", q_txt, json.dumps({"min": bounds[0], "max": bounds[1]})))
+                        imported_count += 1
+                    elif t_raw == "TEXT":
+                        c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, is_done) VALUES (?, ?, ?, ?, 0)",
+                                  (admin_code, "Offener Text", q_txt, json.dumps({})))
+                        imported_count += 1
+            conn.commit()
+            st.success(f"{imported_count} Fragen importiert!")
+            st.rerun()
+
+        # Liste der vorbereiteten Fragen anzeigen
+        c.execute("SELECT id, q_type, q_text FROM questions WHERE survey_code = ? ORDER BY id ASC", (admin_code,))
+        all_qs = c.fetchall()
+        if all_qs:
+            st.subheader("📋 Vorbereitete Fragen")
+            for q_id, qt, qtxt in all_qs:
+                btn_label = f"▶️ {qtxt[:25]}..." if len(qtxt) > 25 else f"▶️ {qtxt}"
+                if q_id == active_q_id:
+                    btn_label = f"🟢 AKTIV: {qtxt[:20]}..."
+                if st.button(btn_label, key=f"q_btn_{q_id}", use_container_width=True):
+                    c.execute("UPDATE surveys SET active_q_id = ? WHERE code = ?", (q_id, admin_code))
+                    conn.commit()
+                    st.rerun()
+            
     if not active_q_id:
         st.title(f"Willkommen zur Umfrage `{admin_code}` 👋")
         col1, col2 = st.columns([2, 1])
