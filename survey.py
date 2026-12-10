@@ -155,14 +155,6 @@ if admin_code:
             use_container_width=True
         )
 
-        st.download_button(
-            label="📥 Excel-Vorlage herunterladen",
-            data=excel_buf.getvalue(),
-            file_name="umfrage_vorlage.xlsx",
-            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            use_container_width=True
-        )
-
         # 2. Excel-Datei hochladen & einlesen
         uploaded_file = st.file_uploader("Ausgefüllte Excel-Datei (.xlsx)", type=["xlsx", "xls"])
         if uploaded_file and st.button("📤 Excel einlesen", use_container_width=True):
