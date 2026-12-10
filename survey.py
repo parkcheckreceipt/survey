@@ -20,28 +20,28 @@ def get_db():
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA synchronous=NORMAL;")
     c = conn.cursor()
-    c.execute('''CREATE TABLE IF NOT EXISTS surveys (
+    c.execute("""CREATE TABLE IF NOT EXISTS surveys (
                     code TEXT PRIMARY KEY,
                     active_q_id INTEGER,
                     is_revealed INTEGER DEFAULT 0,
                     sound_effect TEXT DEFAULT 'Plops'
-                )''')
-    c.execute('''CREATE TABLE IF NOT EXISTS questions (
+                )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS questions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     survey_code TEXT,
                     q_type TEXT,
                     q_text TEXT,
                     options TEXT,
                     correct_answer TEXT
-                )''')
-    c.execute('''CREATE TABLE IF NOT EXISTS responses (
+                )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS responses (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     question_id INTEGER,
                     participant_id TEXT,
                     participant_name TEXT,
                     answer TEXT,
                     points INTEGER DEFAULT 0
-                )''')
+                )""")
     for alter_sql in [
         "ALTER TABLE surveys ADD COLUMN is_revealed INTEGER DEFAULT 0",
         "ALTER TABLE surveys ADD COLUMN sound_effect TEXT DEFAULT 'Plops'",
@@ -283,9 +283,7 @@ if admin_code:
         options_data = {}
         correct_val = ""
         if q_type == "Multiple-Choice":
-            opts_raw = st.text_area("Antwortmöglichkeiten (eine pro Zeile):", "Ja
-Nein
-Vielleicht")
+            opts_raw = st.text_area("Antwortmöglichkeiten (eine pro Zeile):", "Ja\nNein\nVielleicht")
             options_data = {"choices": [o.strip() for o in opts_raw.split("\n") if o.strip()]}
             correct_val = st.text_input("Richtige Antwort (optional, für Punkte):")
         elif q_type == "Schätzfrage (Skala)":
@@ -455,12 +453,12 @@ Vielleicht")
 
     elif active_q_id == -1:
         st.title("🏆 Aktuelle Rangliste & Punkte")
-        c.execute('''SELECT r.participant_name, SUM(r.points) as total_pts, COUNT(CASE WHEN r.points > 0 THEN 1 END) as hits
+        c.execute("""SELECT r.participant_name, SUM(r.points) as total_pts, COUNT(CASE WHEN r.points > 0 THEN 1 END) as hits
                      FROM responses r
                      JOIN questions q ON r.question_id = q.id
                      WHERE q.survey_code = ?
                      GROUP BY r.participant_name
-                     ORDER BY total_pts DESC, hits DESC''', (admin_code,))
+                     ORDER BY total_pts DESC, hits DESC""", (admin_code,))
         ranking = c.fetchall()
         if not ranking:
             st.info("Noch keine Punkte vorhanden.")
@@ -471,12 +469,12 @@ Vielleicht")
                 st.subheader(f"{prefix} {p_name} — **{pts} Punkte** ({hits} Treffer)")
 
         st.divider()
-        c.execute('''SELECT q.id as Frage_Nr, q.q_type as Typ, q.q_text as Frage, q.correct_answer as Musterloesung,
+        c.execute("""SELECT q.id as Frage_Nr, q.q_type as Typ, q.q_text as Frage, q.correct_answer as Musterloesung,
                             r.participant_name as Teilnehmer, r.answer as Antwort, r.points as Punkte
                      FROM responses r
                      JOIN questions q ON r.question_id = q.id
                      WHERE q.survey_code = ?
-                     ORDER BY q.id ASC, r.points DESC''', (admin_code,))
+                     ORDER BY q.id ASC, r.points DESC""", (admin_code,))
         raw_details = c.fetchall()
 
         if raw_details:
