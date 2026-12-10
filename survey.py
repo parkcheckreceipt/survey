@@ -4,24 +4,27 @@ import random
 import string
 import json
 import io
+import base64
 import qrcode
 import pandas as pd
 import matplotlib.pyplot as plt
 from wordcloud import WordCloud
-from pypdf import PdfReader
 from openpyxl.worksheet.datavalidation import DataValidation
-import base64
-
 
 st.set_page_config(page_title="Live-Umfrage & Quiz", page_icon="📊", layout="wide")
 DB_FILE = "umfrage_daten.db"
 
-def init_db():
-    conn = sqlite3.connect(DB_FILE, check_same_thread=False)
+@st.cache_resource
+def get_db():
+    conn = sqlite3.connect(DB_FILE, check_same_thread=False, timeout=15)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
     c = conn.cursor()
     c.execute('''CREATE TABLE IF NOT EXISTS surveys (
                     code TEXT PRIMARY KEY,
-                    active_q_id INTEGER
+                    active_q_id INTEGER,
+                    is_revealed INTEGER DEFAULT 0,
+                    sound_effect TEXT DEFAULT 'Plops'
                 )''')
     c.execute('''CREATE TABLE IF NOT EXISTS questions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -40,6 +43,8 @@ def init_db():
                     points INTEGER DEFAULT 0
                 )''')
     for alter_sql in [
+        "ALTER TABLE surveys ADD COLUMN is_revealed INTEGER DEFAULT 0",
+        "ALTER TABLE surveys ADD COLUMN sound_effect TEXT DEFAULT 'Plops'",
         "ALTER TABLE questions ADD COLUMN correct_answer TEXT",
         "ALTER TABLE responses ADD COLUMN participant_name TEXT",
         "ALTER TABLE responses ADD COLUMN points INTEGER DEFAULT 0"
@@ -51,11 +56,12 @@ def init_db():
     conn.commit()
     return conn
 
-conn = init_db()
+conn = get_db()
 
 def generate_survey_code():
     return ''.join(random.choices(string.digits, k=4))
 
+@st.cache_data(show_spinner=False)
 def generate_qr(url):
     qr = qrcode.QRCode(box_size=8, border=2)
     qr.add_data(url)
@@ -77,11 +83,149 @@ def calculate_points(q_type, answer, correct_ans, q_opts):
             guess = float(answer)
             span = max(float(q_opts.get("max", 100)) - float(q_opts.get("min", 0)), 1.0)
             diff = abs(target - guess)
-            score = max(0, round(100 * (1 - (diff / span))))
-            return score
+            return max(0, round(100 * (1 - (diff / span))))
         except Exception:
             return 0
     return 0
+
+def get_mc_display_map(choices):
+    """Teilt lange MC-Antworten in A, B, C, D, E... (Antwort in Klammern) auf."""
+    letters = string.ascii_uppercase
+    use_short = any(len(c) > 25 for c in choices) or len(choices) > 4
+    display_map = {}
+    for idx, ch in enumerate(choices):
+        if use_short and idx < len(letters):
+            display_map[ch] = f"{letters[idx]} ({ch})"
+        else:
+            display_map[ch] = ch
+    return display_map
+
+def trigger_sound_and_thumb(sound_name, play_sound=True, show_thumb=True):
+    """Spielt synthetisierten Web-Audio-Ton ab und lässt Daumen hoch/runter über den Bildschirm fliegen."""
+    if not play_sound and not show_thumb:
+        return
+    is_up = random.choice([True, False])
+    thumb_emoji = "👍" if is_up else "👎"
+    anim_name = "flyThumbUp" if is_up else "flyThumbDown"
+    start_y = random.randint(25, 70)
+
+    thumb_html = ""
+    if show_thumb:
+        thumb_html = f"""
+        <style>
+        @keyframes flyThumbUp {{
+            0% {{ left: -120px; top: {start_y}vh; transform: rotate(-20deg) scale(0.7); opacity: 0; }}
+            15% {{ opacity: 1; }}
+            50% {{ top: {max(10, start_y - 18)}vh; transform: rotate(12deg) scale(1.25); }}
+            85% {{ opacity: 1; }}
+            100% {{ left: 108vw; top: {max(5, start_y - 30)}vh; transform: rotate(-10deg) scale(0.9); opacity: 0; }}
+        }}
+        @keyframes flyThumbDown {{
+            0% {{ left: -120px; top: {start_y}vh; transform: rotate(20deg) scale(0.7); opacity: 0; }}
+            15% {{ opacity: 1; }}
+            50% {{ top: {min(80, start_y + 18)}vh; transform: rotate(-12deg) scale(1.25); }}
+            85% {{ opacity: 1; }}
+            100% {{ left: 108vw; top: {min(88, start_y + 30)}vh; transform: rotate(10deg) scale(0.9); opacity: 0; }}
+        }}
+        .flying-thumb-gag {{
+            position: fixed;
+            z-index: 999999;
+            font-size: 95px;
+            pointer-events: none;
+            animation: {anim_name} 2.6s ease-in-out forwards;
+            filter: drop-shadow(0 6px 14px rgba(0,0,0,0.35));
+        }}
+        </style>
+        <div class="flying-thumb-gag">{thumb_emoji}</div>
+        """
+
+    sound_js = ""
+    if play_sound:
+        sound_js = f"""
+        <script>
+        (function() {{
+            try {{
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                const ctx = new AudioCtx();
+                const now = ctx.currentTime;
+                const type = "{sound_name}";
+
+                if (type === "Plops") {{
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = "sine";
+                    osc.frequency.setValueAtTime(280, now);
+                    osc.frequency.exponentialRampToValueAtTime(680, now + 0.14);
+                    gain.gain.setValueAtTime(0.4, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+                    osc.connect(gain); gain.connect(ctx.destination);
+                    osc.start(now); osc.stop(now + 0.17);
+                }} else if (type === "Stein ins Wasser") {{
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = "sine";
+                    osc.frequency.setValueAtTime(520, now);
+                    osc.frequency.exponentialRampToValueAtTime(140, now + 0.12);
+                    osc.frequency.exponentialRampToValueAtTime(420, now + 0.28);
+                    gain.gain.setValueAtTime(0.35, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+                    osc.connect(gain); gain.connect(ctx.destination);
+                    osc.start(now); osc.stop(now + 0.34);
+                }} else if (type === "Explosion") {{
+                    const bufSize = ctx.sampleRate * 0.7;
+                    const buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+                    const data = buffer.getChannelData(0);
+                    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+                    const noise = ctx.createBufferSource();
+                    noise.buffer = buffer;
+                    const filter = ctx.createBiquadFilter();
+                    filter.type = "lowpass";
+                    filter.frequency.setValueAtTime(450, now);
+                    filter.frequency.exponentialRampToValueAtTime(45, now + 0.65);
+                    const gain = ctx.createGain();
+                    gain.gain.setValueAtTime(0.6, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+                    noise.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+                    noise.start(now);
+                }} else if (type === "Applaus") {{
+                    for (let k = 0; k < 8; k++) {{
+                        const delay = k * 0.08 + Math.random() * 0.04;
+                        const bufSize = ctx.sampleRate * 0.14;
+                        const buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+                        const data = buffer.getChannelData(0);
+                        for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+                        const noise = ctx.createBufferSource();
+                        noise.buffer = buffer;
+                        const filter = ctx.createBiquadFilter();
+                        filter.type = "bandpass";
+                        filter.frequency.value = 1100 + Math.random() * 500;
+                        const gain = ctx.createGain();
+                        gain.gain.setValueAtTime(0.22, now + delay);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.13);
+                        noise.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+                        noise.start(now + delay);
+                    }}
+                }} else if (type === "Gewehrschuss") {{
+                    const bufSize = ctx.sampleRate * 0.35;
+                    const buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+                    const data = buffer.getChannelData(0);
+                    for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+                    const noise = ctx.createBufferSource();
+                    noise.buffer = buffer;
+                    const filter = ctx.createBiquadFilter();
+                    filter.type = "highpass";
+                    filter.frequency.value = 300;
+                    const gain = ctx.createGain();
+                    gain.gain.setValueAtTime(0.8, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+                    noise.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+                    noise.start(now);
+                }}
+            }} catch(e) {{}}
+        }})();
+        </script>
+        """
+    st.components.v1.html(thumb_html + sound_js, height=0, width=0)
 
 if "participant_id" not in st.session_state:
     st.session_state.participant_id = ''.join(random.choices(string.ascii_letters + string.digits, k=12))
@@ -90,12 +234,14 @@ if "participant_name" not in st.session_state:
 
 admin_code = str(st.query_params["admin"]).strip() if "admin" in st.query_params else None
 
+# ==============================================================================
 # 1. ADMINISTRATOR-ANSICHT (PRÄSENTATIONSBILDSCHIRM)
+# ==============================================================================
 if admin_code:
     c = conn.cursor()
-    c.execute("SELECT active_q_id FROM surveys WHERE code = ?", (admin_code,))
+    c.execute("SELECT active_q_id, is_revealed, sound_effect FROM surveys WHERE code = ?", (admin_code,))
     survey = c.fetchone()
-    
+
     if not survey:
         st.error("Diese Umfrage existiert nicht (mehr).")
         if st.button("Zurück zur Startseite"):
@@ -103,30 +249,43 @@ if admin_code:
             st.rerun()
         st.stop()
 
-    active_q_id = survey[0]
+    active_q_id, is_revealed_db, current_sound = survey[0], bool(survey[1]), survey[2] or "Plops"
 
     with st.sidebar:
         st.header(f"🔑 Umfrage-Code: {admin_code}")
-        host_header = st.context.headers.get("Host", "survey-j2xtiagyye3rowvxrwpkt.streamlit.app")
-        detected_url = f"https://{host_header}"
-        base_url = st.text_input("App-URL (für QR-Code):", value=detected_url)
+        host_header = st.context.headers.get("Host", "localhost:8501")
+        protocol = "http" if "localhost" in host_header or "127.0.0.1" in host_header else "https"
+        base_url = st.text_input("App-URL (für QR-Code):", value=f"{protocol}://{host_header}")
         join_url = f"{base_url.rstrip('/')}/?code={admin_code}"
         st.image(generate_qr(join_url), caption="Teilnehmer scannen diesen Code")
         st.code(join_url, language=None)
+
+        st.divider()
+        st.subheader("🔊 Ton bei neuer Antwort")
+        sound_options = ["Plops", "Stein ins Wasser", "Explosion", "Applaus", "Gewehrschuss", "Stumm"]
+        sel_idx = sound_options.index(current_sound) if current_sound in sound_options else 0
+        chosen_sound = st.selectbox("Systemton wählen:", sound_options, index=sel_idx)
+        if chosen_sound != current_sound:
+            c.execute("UPDATE surveys SET sound_effect = ? WHERE code = ?", (chosen_sound, admin_code))
+            conn.commit()
+            current_sound = chosen_sound
+
         st.divider()
         st.subheader("➕ Neue Frage starten")
         q_type = st.selectbox("Fragetyp", [
-            "Multiple-Choice", 
-            "Wortwolke", 
-            "Schätzfrage (Skala)", 
+            "Multiple-Choice",
+            "Wortwolke",
+            "Schätzfrage (Skala)",
             "Offener Text"
         ])
         q_text = st.text_input("Frage:")
-        
+
         options_data = {}
         correct_val = ""
         if q_type == "Multiple-Choice":
-            opts_raw = st.text_area("Antwortmöglichkeiten (eine pro Zeile):", "Ja\nNein\nVielleicht")
+            opts_raw = st.text_area("Antwortmöglichkeiten (eine pro Zeile):", "Ja
+Nein
+Vielleicht")
             options_data = {"choices": [o.strip() for o in opts_raw.split("\n") if o.strip()]}
             correct_val = st.text_input("Richtige Antwort (optional, für Punkte):")
         elif q_type == "Schätzfrage (Skala)":
@@ -141,7 +300,7 @@ if admin_code:
                 c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, correct_answer) VALUES (?, ?, ?, ?, ?)",
                           (admin_code, q_type, q_text, json.dumps(options_data), correct_val.strip()))
                 new_q_id = c.lastrowid
-                c.execute("UPDATE surveys SET active_q_id = ? WHERE code = ?", (new_q_id, admin_code))
+                c.execute("UPDATE surveys SET active_q_id = ?, is_revealed = 0 WHERE code = ?", (new_q_id, admin_code))
                 conn.commit()
                 st.rerun()
             else:
@@ -151,12 +310,12 @@ if admin_code:
         col_p1, col_p2 = st.columns(2)
         with col_p1:
             if st.button("⏸️ Pause", use_container_width=True):
-                c.execute("UPDATE surveys SET active_q_id = NULL WHERE code = ?", (admin_code,))
+                c.execute("UPDATE surveys SET active_q_id = NULL, is_revealed = 0 WHERE code = ?", (admin_code,))
                 conn.commit()
                 st.rerun()
         with col_p2:
             if st.button("🏆 Rangliste", type="primary", use_container_width=True):
-                c.execute("UPDATE surveys SET active_q_id = -1 WHERE code = ?", (admin_code,))
+                c.execute("UPDATE surveys SET active_q_id = -1, is_revealed = 0 WHERE code = ?", (admin_code,))
                 conn.commit()
                 st.rerun()
 
@@ -238,20 +397,20 @@ if admin_code:
                     if q_id == active_q_id:
                         btn_label = f"🟢 {qtxt[:20]}..."
                     if st.button(btn_label, key=f"q_btn_{q_id}", use_container_width=True):
-                        c.execute("UPDATE surveys SET active_q_id = ? WHERE code = ?", (q_id, admin_code))
+                        c.execute("UPDATE surveys SET active_q_id = ?, is_revealed = 0 WHERE code = ?", (q_id, admin_code))
                         conn.commit()
                         st.rerun()
                 with col_del:
                     if st.button("🗑️", key=f"del_q_{q_id}", help="Frage löschen"):
                         if q_id == active_q_id:
-                            c.execute("UPDATE surveys SET active_q_id = NULL WHERE code = ?", (admin_code,))
+                            c.execute("UPDATE surveys SET active_q_id = NULL, is_revealed = 0 WHERE code = ?", (admin_code,))
                         c.execute("DELETE FROM responses WHERE question_id = ?", (q_id,))
                         c.execute("DELETE FROM questions WHERE id = ?", (q_id,))
                         conn.commit()
                         st.rerun()
 
             if st.button("🧹 Alle Fragen löschen", use_container_width=True):
-                c.execute("UPDATE surveys SET active_q_id = NULL WHERE code = ?", (admin_code,))
+                c.execute("UPDATE surveys SET active_q_id = NULL, is_revealed = 0 WHERE code = ?", (admin_code,))
                 c.execute("DELETE FROM responses WHERE question_id IN (SELECT id FROM questions WHERE survey_code = ?)", (admin_code,))
                 c.execute("DELETE FROM questions WHERE survey_code = ?", (admin_code,))
                 conn.commit()
@@ -279,7 +438,7 @@ if admin_code:
                 }}
                 </style>
             """, unsafe_allow_html=True)
-    
+
     # --- HAUPTBEREICH: WARTERAUM, RANGLISTE ODER AKTIVE FRAGE ---
     if not active_q_id:
         st.title(f"Willkommen zur Umfrage `{admin_code}` 👋")
@@ -311,7 +470,6 @@ if admin_code:
                 prefix = medals[idx] if idx < 3 else f"**{idx + 1}.**"
                 st.subheader(f"{prefix} {p_name} — **{pts} Punkte** ({hits} Treffer)")
 
-        # --- EXCEL-AUSWERTUNG ERZEUGEN ---
         st.divider()
         c.execute('''SELECT q.id as Frage_Nr, q.q_type as Typ, q.q_text as Frage, q.correct_answer as Musterloesung,
                             r.participant_name as Teilnehmer, r.answer as Antwort, r.points as Punkte
@@ -324,12 +482,10 @@ if admin_code:
         if raw_details:
             export_buf = io.BytesIO()
             with pd.ExcelWriter(export_buf, engine="openpyxl") as writer:
-                # Tabellenblatt 1: Rangliste
                 df_rank = pd.DataFrame(ranking, columns=["Teilnehmer", "Gesamtpunkte", "Treffer"])
                 df_rank.insert(0, "Rang", range(1, len(df_rank) + 1))
                 df_rank.to_excel(writer, index=False, sheet_name="Rangliste")
 
-                # Tabellenblatt 2: Alle Einzelantworten
                 df_det = pd.DataFrame(raw_details, columns=["Frage-ID", "Typ", "Frage", "Musterlösung", "Teilnehmer", "Antwort", "Punkte"])
                 df_det.to_excel(writer, index=False, sheet_name="Einzelantworten")
 
@@ -349,76 +505,78 @@ if admin_code:
         st.title(f"❓ {q_text}")
         st.caption(f"Umfrage-Code: {admin_code} | Typ: {q_type}")
 
-        reveal_results = True
-        if q_corr and str(q_corr).strip() != "":
-            reveal_results = st.toggle(
-                "👁️ Auswertung & richtige Lösung einblenden",
-                value=False,
-                key=f"reveal_{active_q_id}"
-            )
-            if reveal_results:
-                st.success(f"✅ Richtige Antwort: **{q_corr}**")
+        # Schalter: Auswertung veröffentlichen & Frage für Teilnehmer schließen
+        new_reveal_state = st.toggle(
+            "👁️ Auswertung & Lösung veröffentlichen (schließt die Frage für Teilnehmer)",
+            value=is_revealed_db,
+            key=f"reveal_{active_q_id}"
+        )
+        if new_reveal_state != is_revealed_db:
+            c.execute("UPDATE surveys SET is_revealed = ? WHERE code = ?", (1 if new_reveal_state else 0, admin_code))
+            conn.commit()
+            is_revealed_db = new_reveal_state
+            st.rerun()
 
-        @st.fragment(run_every="2s")
+        # RIESIGE LÖSUNGSANZEIGE (ohne grünen Balken)
+        if is_revealed_db and q_corr and str(q_corr).strip() != "":
+            display_solution = str(q_corr).strip()
+            if q_type == "Multiple-Choice":
+                d_map = get_mc_display_map(q_opts.get("choices", []))
+                for orig_c, disp_c in d_map.items():
+                    if orig_c.strip().lower() == display_solution.lower():
+                        display_solution = disp_c
+                        break
+            st.markdown(f"""
+                <div style="text-align: center; padding: 20px 10px; margin: 15px 0;">
+                    <div style="font-size: 1.4rem; color: #555; font-weight: 600; text-transform: uppercase; letter-spacing: 2px;">
+                        Lösung
+                    </div>
+                    <div style="font-size: clamp(2.8rem, 6vw, 5.2rem); font-weight: 900; color: #111; line-height: 1.15; margin-top: 6px;">
+                        {display_solution}
+                    </div>
+                </div>
+            """, unsafe_allow_html=True)
+
+        @st.fragment(run_every="1.5s")
         def show_live_results():
             c_live = conn.cursor()
             c_live.execute("SELECT answer FROM responses WHERE question_id = ?", (active_q_id,))
             answers = [r[0] for r in c_live.fetchall()]
+            c_live.execute("SELECT is_revealed, sound_effect FROM surveys WHERE code = ?", (admin_code,))
+            srv_state = c_live.fetchone()
+            revealed_now = bool(srv_state[0]) if srv_state else False
+            snd_now = srv_state[1] if srv_state else "Plops"
+
+            # Prüfen, ob neue Antworten eingegangen sind -> Gag & Ton auslösen
+            count_key = f"last_ans_count_{active_q_id}"
+            if count_key not in st.session_state:
+                st.session_state[count_key] = len(answers)
+            elif len(answers) > st.session_state[count_key]:
+                st.session_state[count_key] = len(answers)
+                if not revealed_now:
+                    trigger_sound_and_thumb(
+                        sound_name=snd_now,
+                        play_sound=(snd_now != "Stumm"),
+                        show_thumb=True
+                    )
+
             st.metric("Eingegangene Antworten", len(answers))
-            
-            if not answers:
-                st.info("Warte auf Antworten der Teilnehmer...")
+
+            if not revealed_now:
+                st.info("🔒 Abstimmung läuft! Lege oben den Schalter um, sobald das Resultat gezeigt und die Frage geschlossen werden soll.")
+                if q_type == "Multiple-Choice":
+                    d_map = get_mc_display_map(q_opts.get("choices", []))
+                    for disp_label in d_map.values():
+                        st.markdown(f"**• {disp_label}**")
                 return
 
-            is_revealed = st.session_state.get(f"reveal_{active_q_id}", False)
-            if q_corr and str(q_corr).strip() != "" and not is_revealed:
-                st.info("🔒 Antworten werden gesammelt – lege oben den Schalter um, sobald alle abgestimmt haben!")
+            if not answers:
+                st.warning("Es wurden keine Antworten abgegeben.")
                 return
 
             if q_type == "Multiple-Choice":
-                counts = {choice: answers.count(choice) for choice in q_opts.get("choices", [])}
-                df = pd.DataFrame(list(counts.items()), columns=["Antwort", "Stimmen"])
-                st.bar_chart(df.set_index("Antwort"), height=400)
-
-            elif q_type == "Wortwolke":
-                text = " ".join(answers)
-                wc = WordCloud(width=900, height=450, background_color="white", colormap="viridis").generate(text)
-                fig, ax = plt.subplots(figsize=(10, 5))
-                ax.imshow(wc, interpolation='bilinear')
-                ax.axis("off")
-                st.pyplot(fig)
-                plt.close(fig)
-
-            elif q_type == "Schätzfrage (Skala)":
-                nums = [float(a) for a in answers]
-                avg = sum(nums) / len(nums)
-                st.subheader(f"📊 Durchschnitt: **{avg:.1f}**")
-                df = pd.DataFrame(nums, columns=["Schätzung"])
-                st.bar_chart(df["Schätzung"].value_counts().sort_index(), height=350)
-
-            elif q_type == "Offener Text":
-                cols = st.columns(3)
-                for idx, ans in enumerate(reversed(answers)):
-                    with cols[idx % 3]:
-                        st.info(ans)
-
-        @st.fragment(run_every="2s")
-        def show_live_results():
-            c_live = conn.cursor()
-            c_live.execute("SELECT answer FROM responses WHERE question_id = ?", (active_q_id,))
-            answers = [r[0] for r in c_live.fetchall()]
-            st.metric("Eingegangene Antworten", len(answers))
-            
-            if not answers:
-                st.info("Warte auf Antworten der Teilnehmer...")
-                return
-            is_revealed = st.session_state.get(f"reveal_{active_q_id}", False)
-            if q_corr and str(q_corr).strip() != "" and not is_revealed:
-                st.info("🔒 Antworten werden gesammelt – lege oben den Schalter um, sobald alle abgestimmt haben!")
-                return
-
-            if q_type == "Multiple-Choice":
-                counts = {choice: answers.count(choice) for choice in q_opts.get("choices", [])}
+                d_map = get_mc_display_map(q_opts.get("choices", []))
+                counts = {d_map[ch]: answers.count(ch) for ch in q_opts.get("choices", [])}
                 df = pd.DataFrame(list(counts.items()), columns=["Antwort", "Stimmen"])
                 st.bar_chart(df.set_index("Antwort"), height=400)
 
@@ -446,7 +604,9 @@ if admin_code:
 
         show_live_results()
 
+# ==============================================================================
 # 2. TEILNEHMER-ANSICHT & STARTSEITE
+# ==============================================================================
 else:
     survey_code = str(st.query_params.get("code", "")).strip()
     url_name = str(st.query_params.get("name", "")).strip()
@@ -464,7 +624,7 @@ else:
         st.title("📊 Live-Umfrage & Quiz")
         if survey_code:
             st.warning(f"Umfrage `{survey_code}` wurde nicht gefunden.")
-            
+
         col1, col2 = st.columns(2)
         with col1:
             st.subheader("🙋 Für Teilnehmer")
@@ -491,7 +651,7 @@ else:
             if st.button("Neue Umfrage erstellen", use_container_width=True):
                 new_code = generate_survey_code()
                 c = conn.cursor()
-                c.execute("INSERT INTO surveys (code, active_q_id) VALUES (?, NULL)", (new_code,))
+                c.execute("INSERT INTO surveys (code, active_q_id, is_revealed, sound_effect) VALUES (?, NULL, 0, 'Plops')", (new_code,))
                 conn.commit()
                 st.query_params["admin"] = new_code
                 st.rerun()
@@ -512,74 +672,15 @@ else:
 
         st.caption(f"Umfrage: **{survey_code}** | Teilnehmer: **{st.session_state.participant_name}**")
 
-        @st.fragment(run_every="2s")
+        @st.fragment(run_every="1.5s")
         def participant_view():
             c_part = conn.cursor()
-            c_part.execute("SELECT active_q_id FROM surveys WHERE code = ?", (survey_code,))
+            c_part.execute("SELECT active_q_id, is_revealed FROM surveys WHERE code = ?", (survey_code,))
             res = c_part.fetchone()
             if not res:
                 st.error("Die Umfrage wurde beendet.")
                 return
-            curr_q_id = res[0]
-
-            if not curr_q_id:
-                st.info("⏳ Bitte warten – der Administrator bereitet gerade die nächste Frage vor...")
-                return
-
-            if curr_q_id == -1:
-                st.success("🏆 Schau auf den Präsentationsbildschirm – dort läuft gerade die Siegerehrung!")
-                return
-
-            c_part.execute("SELECT q_type, q_text, options, correct_answer FROM questions WHERE id = ?", (curr_q_id,))
-            q_row = c_part.fetchone()
-            q_type, q_text, q_opts, q_corr = q_row[0], q_row[1], json.loads(q_row[2]), q_row[3]
-
-            st.subheader(q_text)
-
-            c_part.execute("SELECT answer, points FROM responses WHERE question_id = ? AND participant_name = ?",
-                           (curr_q_id, st.session_state.participant_name))
-            existing = c_part.fetchone()
-
-            if existing:
-                st.success(f"✅ Deine Antwort wurde gesendet: **{existing[0]}**")
-                st.caption("Schau auf den Präsentationsbildschirm! Bei der nächsten Frage geht es hier automatisch weiter.")
-                return
-
-            def save_answer(ans_val):
-                pts = calculate_points(q_type, ans_val, q_corr, q_opts)
-                c_part.execute("INSERT INTO responses (question_id, participant_id, participant_name, answer, points) VALUES (?, ?, ?, ?, ?)",
-                               (curr_q_id, st.session_state.participant_id, st.session_state.participant_name, str(ans_val), pts))
-                conn.commit()
-                st.rerun()
-
-            if q_type == "Multiple-Choice":
-                for choice in q_opts.get("choices", []):
-                    if st.button(choice, use_container_width=True):
-                        save_answer(choice)
-
-            elif q_type == "Wortwolke":
-                word = st.text_input("Dein Wort (1–2 Wörter):", max_chars=30)
-                if st.button("Absenden", type="primary", use_container_width=True) and word.strip():
-                    save_answer(word.strip())
-
-            elif q_type == "Schätzfrage (Skala)":
-                val = st.slider("Deine Schätzung:", min_value=int(q_opts["min"]), max_value=int(q_opts["max"]))
-                if st.button("Schätzung absenden", type="primary", use_container_width=True):
-                    save_answer(val)
-
-            elif q_type == "Offener Text":
-                txt = st.text_area("Deine Antwort:", max_chars=250)
-                if st.button("Antwort absenden", type="primary", use_container_width=True) and txt.strip():
-                    save_answer(txt.strip())
-
-        def participant_view():
-            c_part = conn.cursor()
-            c_part.execute("SELECT active_q_id FROM surveys WHERE code = ?", (survey_code,))
-            res = c_part.fetchone()
-            if not res:
-                st.error("Die Umfrage wurde beendet.")
-                return
-            curr_q_id = res[0]
+            curr_q_id, is_closed = res[0], bool(res[1])
 
             if not curr_q_id:
                 st.info("⏳ Bitte warten – der Administrator bereitet gerade die nächste Frage vor...")
@@ -600,11 +701,29 @@ else:
             existing = c_part.fetchone()
 
             if existing:
-                st.success(f"✅ Deine Antwort wurde gesendet: **{existing[0]}**")
+                d_ans = existing[0]
+                if q_type == "Multiple-Choice":
+                    d_map = get_mc_display_map(q_opts.get("choices", []))
+                    d_ans = d_map.get(existing[0], existing[0])
+                st.success(f"✅ Deine Antwort wurde gesendet: **{d_ans}**")
                 st.caption("Schau auf den Präsentationsbildschirm! Bei der nächsten Frage geht es hier automatisch weiter.")
                 return
 
+            # Sperre: Sobald Admin das Resultat veröffentlicht hat, ist keine Antwort mehr möglich!
+            if is_closed:
+                st.warning("🔒 Diese Frage wurde vom Administrator bereits geschlossen. Warte auf die nächste Frage!")
+                return
+
             def save_answer(ans_val):
+                # Doppelte Absicherung direkt vor dem Speichern in der DB
+                c_check = conn.cursor()
+                c_check.execute("SELECT active_q_id, is_revealed FROM surveys WHERE code = ?", (survey_code,))
+                chk = c_check.fetchone()
+                if not chk or chk[0] != curr_q_id or bool(chk[1]):
+                    st.warning("🔒 Zu spät! Die Frage wurde gerade geschlossen.")
+                    st.rerun()
+                    return
+
                 pts = calculate_points(q_type, ans_val, q_corr, q_opts)
                 c_part.execute("INSERT INTO responses (question_id, participant_id, participant_name, answer, points) VALUES (?, ?, ?, ?, ?)",
                                (curr_q_id, st.session_state.participant_id, st.session_state.participant_name, str(ans_val), pts))
@@ -612,9 +731,10 @@ else:
                 st.rerun()
 
             if q_type == "Multiple-Choice":
-                for choice in q_opts.get("choices", []):
-                    if st.button(choice, use_container_width=True):
-                        save_answer(choice)
+                d_map = get_mc_display_map(q_opts.get("choices", []))
+                for orig_choice, disp_label in d_map.items():
+                    if st.button(disp_label, use_container_width=True):
+                        save_answer(orig_choice)
 
             elif q_type == "Wortwolke":
                 word = st.text_input("Dein Wort (1–2 Wörter):", max_chars=30)
