@@ -8,7 +8,6 @@ import qrcode
 import pandas as pd
 import matplotlib.pyplot as plt
 from wordcloud import WordCloud
-from streamlit.web.server.websocket_headers import _get_websocket_headers
 
 st.set_page_config(page_title="Live-Umfrage", page_icon="📊", layout="wide")
 DB_FILE = "umfrage_daten.db"
