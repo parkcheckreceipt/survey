@@ -397,12 +397,13 @@ if admin_code:
                     with cols[idx % 3]:
                         st.info(ans)
 
-        show_live_results()
-
+        @st.fragment(run_every="2s")
+        def show_live_results():
             c_live = conn.cursor()
             c_live.execute("SELECT answer FROM responses WHERE question_id = ?", (active_q_id,))
             answers = [r[0] for r in c_live.fetchall()]
             st.metric("Eingegangene Antworten", len(answers))
+
             
             if not answers:
                 st.info("Warte auf Antworten der Teilnehmer...")
