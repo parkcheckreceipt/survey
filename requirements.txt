@@ -3,4 +3,4 @@ qrcode[pil]
 wordcloud
 matplotlib
 pandas
-pypdf
+openpyxl
