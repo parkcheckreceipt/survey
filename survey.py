@@ -33,11 +33,10 @@ def init_db():
                     participant_id TEXT,
                     answer TEXT
                 )''')
-     try:
-     c.execute("ALTER TABLE questions ADD COLUMN is_done INTEGER DEFAULT 0")
-     except:
-       pass
-
+    try:
+        c.execute("ALTER TABLE questions ADD COLUMN is_done INTEGER DEFAULT 0")
+    except Exception:
+        pass
     conn.commit()
     return conn
 
@@ -80,7 +79,6 @@ if admin_code:
         host_header = st.context.headers.get("Host", "survey-j2xtiagyye3rowvxrwpkt.streamlit.app")
         detected_url = f"https://{host_header}"
         base_url = st.text_input("App-URL (für QR-Code):", value=detected_url)
-
         join_url = f"{base_url.rstrip('/')}/?code={admin_code}"
         st.image(generate_qr(join_url), caption="Teilnehmer scannen diesen Code")
         st.code(join_url, language=None)
@@ -94,7 +92,6 @@ if admin_code:
             "Offener Text"
         ])
         q_text = st.text_input("Frage:")
-        
         options_data = {}
         if q_type == "Multiple-Choice":
             opts_raw = st.text_area("Antwortmöglichkeiten (eine pro Zeile):", "Ja\nNein\nVielleicht")
@@ -107,7 +104,7 @@ if admin_code:
 
         if st.button("🚀 Frage live schalten", type="primary", use_container_width=True):
             if q_text:
-                c.execute("INSERT INTO questions (survey_code, q_type, q_text, options) VALUES (?, ?, ?, ?)",
+                c.execute("INSERT INTO questions (survey_code, q_type, q_text, options, is_done) VALUES (?, ?, ?, ?, 0)",
                           (admin_code, q_type, q_text, json.dumps(options_data)))
                 new_q_id = c.lastrowid
                 c.execute("UPDATE surveys SET active_q_id = ? WHERE code = ?", (new_q_id, admin_code))
@@ -121,6 +118,7 @@ if admin_code:
             c.execute("UPDATE surveys SET active_q_id = NULL WHERE code = ?", (admin_code,))
             conn.commit()
             st.rerun()
+
         st.divider()
         st.subheader("📂 Fragen importieren (.txt / .pdf)")
         uploaded_file = st.file_uploader("Datei hochladen", type=["txt", "pdf"])
@@ -160,7 +158,6 @@ if admin_code:
             st.success(f"{imported_count} Fragen importiert!")
             st.rerun()
 
-        # Liste der vorbereiteten Fragen anzeigen
         c.execute("SELECT id, q_type, q_text FROM questions WHERE survey_code = ? ORDER BY id ASC", (admin_code,))
         all_qs = c.fetchall()
         if all_qs:
@@ -173,7 +170,6 @@ if admin_code:
                     c.execute("UPDATE surveys SET active_q_id = ? WHERE code = ?", (q_id, admin_code))
                     conn.commit()
                     st.rerun()
-            
     if not active_q_id:
         st.title(f"Willkommen zur Umfrage `{admin_code}` 👋")
         col1, col2 = st.columns([2, 1])
