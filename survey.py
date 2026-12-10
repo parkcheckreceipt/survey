@@ -174,7 +174,7 @@ if host_code:
 
 # 2. Teilnehmer-ANSICHT & STARTSEITE
 else:
-    room_code = st.query_params.get("room", None)
+    room_code = str(st.query_params["room"]).strip() if "room" in st.query_params else None
 
     if not room_code:
         st.title("📊 Umfrage")
