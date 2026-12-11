@@ -476,9 +476,35 @@ def trigger_beamer_effects(
     </script>
     """
     st.components.v1.html(html_payload, height=0, width=0)
-def render_top_right_logo_css(bg_b64: str, bg_mime: str, is_admin_preview: bool = False):
+def render_mobile_top_right_logo(bg_b64: str, bg_mime: str):
     if not bg_b64:
         return
+    st.markdown(
+        f"""
+        <style>
+        .mobile-top-right-logo {{
+            position: fixed;
+            top: 10px;
+            right: 12px;
+            z-index: 999990;
+            max-height: 75px;
+            max-width: 150px;
+            object-fit: contain;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.92);
+            padding: 4px 8px;
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.14);
+            pointer-events: none;
+        }}
+        .block-container {{
+            padding-top: 88px !important;
+        }}
+        </style>
+        <img class="mobile-top-right-logo" src="data:{bg_mime};base64,{bg_b64}" alt="Logo" />
+        """,
+        unsafe_allow_html=True,
+    )
+
     if is_admin_preview:
         st.markdown(
             f'<div style="text-align: right; margin-bottom: 10px;">'
@@ -1056,10 +1082,15 @@ else:
         st.session_state.participant_name = url_name
 
     survey_exists = False
+    bg_b64, bg_mime = "", ""
     if survey_code:
         with db_cursor() as c:
-            c.execute("SELECT 1 FROM surveys WHERE code = ?", (survey_code,))
-            survey_exists = c.fetchone() is not None
+            c.execute("SELECT bg_b64, bg_mime FROM surveys WHERE code = ?", (survey_code,))
+            row = c.fetchone()
+            if row is not None:
+                survey_exists = True
+                bg_b64, bg_mime = row[0] or "", row[1] or "image/png"
+
 
     if not survey_exists:
         st.title("📊 Live-Umfrage & Quiz")
@@ -1101,7 +1132,9 @@ else:
                 st.rerun()
 
     else:
+        render_mobile_top_right_logo(bg_b64, bg_mime)
         if not st.session_state.participant_name:
+
             st.title(f"Willkommen zur Umfrage `{survey_code}` 👋")
             name_qr = st.text_input("Bitte gib kurz deinen Namen ein:", max_chars=25)
             if st.button("Los geht's!", type="primary", use_container_width=True):
