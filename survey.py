@@ -1,25 +1,29 @@
 import base64
 import io
 import json
+import os
 import random
 import sqlite3
 import string
 import time
 from contextlib import contextmanager
 
-import matplotlib.pyplot as plt
 import pandas as pd
 import qrcode
 import streamlit as st
 from openpyxl.worksheet.datavalidation import DataValidation
-from wordcloud import WordCloud
 
 st.set_page_config(page_title="Live-Umfrage & Quiz", page_icon="📊", layout="wide")
 DB_FILE = "umfrage_daten.db"
 
-# WICHTIG: Füge hier deinen vollständigen Base64-String aus dem Originalcode wieder ein:
-BRAND_LOGO_B64 = "HIER_DEINEN_BASE64_STRING_EINFUEGEN"
+@st.cache_data
+def load_logo_b64(path="logo.png"):
+    if os.path.exists(path):
+        with open(path, "rb") as f:
+            return base64.b64encode(f.read()).decode()
+    return ""
 
+BRAND_LOGO_B64 = load_logo_b64()
 
 # ==============================================================================
 # DATENBANK-VERWALTUNG (THREAD- & CONCURRENCY-SICHER)
@@ -677,8 +681,11 @@ def render_presentation_stage(survey_code: str, base_url: str, is_admin_preview=
                 counts = {d_map[ch]: answers.count(ch) for ch in q_opts.get("choices", [])}
                 df = pd.DataFrame(list(counts.items()), columns=["Antwort", "Stimmen"])
                 st.bar_chart(df.set_index("Antwort"), height=400)
-
+ 
             elif q_type == "Wortwolke":
+                import matplotlib.pyplot as plt
+                from wordcloud import WordCloud
+
                 text = " ".join(answers)
                 wc = WordCloud(width=900, height=450, background_color="white", colormap="viridis").generate(text)
                 fig, ax = plt.subplots(figsize=(10, 5))
