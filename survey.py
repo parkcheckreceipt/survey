@@ -12,15 +12,19 @@ import pandas as pd
 import qrcode
 import streamlit as st
 from openpyxl.worksheet.datavalidation import DataValidation
+from PIL import Image
 
 st.set_page_config(page_title="Live-Umfrage & Quiz", page_icon="📊", layout="wide")
 DB_FILE = "umfrage_daten.db"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 @st.cache_data
-def load_logo_b64(path="logo.png"):
-    if os.path.exists(path):
-        with open(path, "rb") as f:
-            return base64.b64encode(f.read()).decode()
+def load_logo_b64():
+    for fname in ["logo.png", "Logo.png", "LOGO.PNG"]:
+        full_path = os.path.join(BASE_DIR, fname)
+        if os.path.exists(full_path):
+            with open(full_path, "rb") as f:
+                return base64.b64encode(f.read()).decode()
     return ""
 
 BRAND_LOGO_B64 = load_logo_b64()
