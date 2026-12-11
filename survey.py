@@ -623,87 +623,88 @@ def render_presentation_stage(survey_code: str, base_url: str, is_admin_preview=
                     st.info("Warte auf die ersten Teilnehmer...")
             return
 
-            # 2. RANGLISTE / SIEGEREHRUNG
-            if q_id_now == -1:
-                if fire_confetti:
-                    trigger_beamer_effects(sound_name="Applaus", trigger_confetti=True, play_sound=True)
+        # 2. RANGLISTE / SIEGEREHRUNG
+        if q_id_now == -1:
+            if fire_confetti:
+                trigger_beamer_effects(sound_name="Applaus", trigger_confetti=True, play_sound=True)
 
-                st.title("🏆 Aktuelle Rangliste & Punkte")
-                c_live.execute(
-                    """SELECT r.participant_name, SUM(r.points) as total_pts, COUNT(CASE WHEN r.points > 0 THEN 1 END) as hits
-                       FROM responses r
-                       JOIN questions q ON r.question_id = q.id
-                       WHERE q.survey_code = ?
-                       GROUP BY r.participant_name
-                       ORDER BY total_pts DESC, hits DESC""",
-                    (survey_code,),
+            st.title("🏆 Aktuelle Rangliste & Punkte")
+            c_live.execute(
+                """SELECT r.participant_name, SUM(r.points) as total_pts, COUNT(CASE WHEN r.points > 0 THEN 1 END) as hits
+                   FROM responses r
+                   JOIN questions q ON r.question_id = q.id
+                   WHERE q.survey_code = ?
+                   GROUP BY r.participant_name
+                   ORDER BY total_pts DESC, hits DESC""",
+                (survey_code,),
+            )
+            ranking = c_live.fetchall()
+            if not ranking:
+                st.info("Noch keine Punkte vorhanden.")
+            else:
+                medals = ["🥇", "🥈", "🥉"]
+                for idx, (p_name, pts, hits) in enumerate(ranking):
+                    prefix = medals[idx] if idx < 3 else f"**{idx + 1}.**"
+                    st.subheader(f"{prefix} {p_name} — **{pts} Punkte** ({hits} Treffer)")
+            return
+
+        # 3. AKTIVE FRAGE
+        c_live.execute("SELECT q_type, q_text, options, correct_answer FROM questions WHERE id = ?", (q_id_now,))
+        q_row = c_live.fetchone()
+        if not q_row:
+            return
+        q_type, q_text, q_opts, q_corr = q_row[0], q_row[1], json.loads(q_row[2]), q_row[3]
+
+        st.title(f"❓ {q_text}")
+        st.caption(f"Umfrage-Code: {survey_code} | Typ: {q_type}")
+
+        c_live.execute("SELECT answer FROM responses WHERE question_id = ?", (q_id_now,))
+        answers = [r[0] for r in c_live.fetchall()]
+
+        count_key = f"last_ans_count_{q_id_now}_{is_admin_preview}"
+        if count_key not in st.session_state:
+            st.session_state[count_key] = len(answers)
+        elif len(answers) > st.session_state[count_key]:
+            new_arrivals = len(answers) - st.session_state[count_key]
+            st.session_state[count_key] = len(answers)
+            if not revealed_now and not is_admin_preview:
+                trigger_beamer_effects(
+                    sound_name=snd_now,
+                    thumbs_count=new_arrivals,
+                    play_sound=(snd_now != "Stumm"),
                 )
-                ranking = c_live.fetchall()
-                if not ranking:
-                    st.info("Noch keine Punkte vorhanden.")
-                else:
-                    medals = ["🥇", "🥈", "🥉"]
-                    for idx, (p_name, pts, hits) in enumerate(ranking):
-                        prefix = medals[idx] if idx < 3 else f"**{idx + 1}.**"
-                        st.subheader(f"{prefix} {p_name} — **{pts} Punkte** ({hits} Treffer)")
-                return
 
-            # 3. AKTIVE FRAGE
-            c_live.execute("SELECT q_type, q_text, options, correct_answer FROM questions WHERE id = ?", (q_id_now,))
-            q_row = c_live.fetchone()
-            if not q_row:
-                return
-            q_type, q_text, q_opts, q_corr = q_row[0], q_row[1], json.loads(q_row[2]), q_row[3]
+        lobby_count = len(get_lobby_participants(survey_code))
+        st.metric("Eingegangene Antworten", f"{len(answers)} / {max(lobby_count, len(answers))}")
 
-            st.title(f"❓ {q_text}")
-            st.caption(f"Umfrage-Code: {survey_code} | Typ: {q_type}")
+        if not revealed_now:
+            if q_type == "Multiple-Choice":
+                d_map = get_mc_display_map(q_opts.get("choices", []))
+                for disp_label in d_map.values():
+                    st.markdown(f"### • {disp_label}")
+            else:
+                st.info("⏳ Abstimmung läuft – gib jetzt deine Antwort am Smartphone ein!")
+            return
 
-            c_live.execute("SELECT answer FROM responses WHERE question_id = ?", (q_id_now,))
-            answers = [r[0] for r in c_live.fetchall()]
+        # AUFLÖSUNG
+        if q_corr and str(q_corr).strip():
+            display_solution = str(q_corr).strip()
+            if q_type == "Multiple-Choice":
+                d_map = get_mc_display_map(q_opts.get("choices", []))
+                for orig_c, disp_c in d_map.items():
+                    if orig_c.strip().lower() == display_solution.lower():
+                        display_solution = disp_c
+                        break
+            st.markdown(
+                f"""
+                <div style="background-color:#d4edda; border-left:8px solid #28a745; padding:18px 24px; border-radius:10px; margin:15px 0;">
+                    <span style="color:#155724; font-size:1.1rem; font-weight:600; text-transform:uppercase; letter-spacing:1px;">✅ Lösung</span><br>
+                    <span style="color:#155724; font-size:2.2rem; font-weight:800;">{display_solution}</span>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
 
-            count_key = f"last_ans_count_{q_id_now}_{is_admin_preview}"
-            if count_key not in st.session_state:
-                st.session_state[count_key] = len(answers)
-            elif len(answers) > st.session_state[count_key]:
-                new_arrivals = len(answers) - st.session_state[count_key]
-                st.session_state[count_key] = len(answers)
-                if not revealed_now and not is_admin_preview:
-                    trigger_beamer_effects(
-                        sound_name=snd_now,
-                        thumbs_count=new_arrivals,
-                        play_sound=(snd_now != "Stumm"),
-                    )
-
-            lobby_count = len(get_lobby_participants(survey_code))
-            st.metric("Eingegangene Antworten", f"{len(answers)} / {max(lobby_count, len(answers))}")
-
-            if not revealed_now:
-                if q_type == "Multiple-Choice":
-                    d_map = get_mc_display_map(q_opts.get("choices", []))
-                    for disp_label in d_map.values():
-                        st.markdown(f"### • {disp_label}")
-                else:
-                    st.info("⏳ Abstimmung läuft – gib jetzt deine Antwort am Smartphone ein!")
-                return
-
-            # AUFLÖSUNG
-            if q_corr and str(q_corr).strip():
-                display_solution = str(q_corr).strip()
-                if q_type == "Multiple-Choice":
-                    d_map = get_mc_display_map(q_opts.get("choices", []))
-                    for orig_c, disp_c in d_map.items():
-                        if orig_c.strip().lower() == display_solution.lower():
-                            display_solution = disp_c
-                            break
-                st.markdown(
-                    f"""
-                    <div style="background-color:#d4edda; border-left:8px solid #28a745; padding:18px 24px; border-radius:10px; margin:15px 0;">
-                        <span style="color:#155724; font-size:1.1rem; font-weight:600; text-transform:uppercase; letter-spacing:1px;">✅ Lösung</span><br>
-                        <span style="color:#155724; font-size:2.2rem; font-weight:800;">{display_solution}</span>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
 
             if not answers:
                 st.warning("Es wurden keine Antworten abgegeben.")
