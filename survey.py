@@ -1077,7 +1077,7 @@ else:
 
         st.caption(f"Umfrage: **{survey_code}** | Teilnehmer: **{st.session_state.participant_name}**")
 
-        @st.fragment(run_every="1.5s")
+        @st.fragment(run_every="4.5s")
         def participant_view():
             with db_cursor() as c_part:
                 c_part.execute("SELECT active_q_id, is_revealed FROM surveys WHERE code = ?", (survey_code,))
