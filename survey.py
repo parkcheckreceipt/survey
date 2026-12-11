@@ -473,20 +473,40 @@ def trigger_beamer_effects(
     </script>
     """
     st.components.v1.html(html_payload, height=0, width=0)
-def render_top_right_logo_css(bg_b64: str, bg_mime: str, is_admin_preview=False):
-    if not (bg_b64 and bg_mime):
+def render_top_right_logo(logo_bytes, is_preview=False):
+    if not logo_bytes:
         return
-    if is_admin_preview:
+    b64 = base64.b64encode(logo_bytes).decode()
+    if is_preview:
+        st.markdown(
+            f'<div style="text-align: right; margin-bottom: 10px;">'
+            f'<img src="data:image/png;base64,{b64}" style="max-height: 150px; max-width: 320px; border-radius: 10px; object-fit: contain;" />'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+    else:
         st.markdown(
             f"""
-            <div style="display:flex; justify-content:flex-end; margin-bottom:-20px;">
-                <img src="data:{bg_mime};base64,{bg_b64}"
-                     style="max-height:90px; max-width:200px; object-fit:contain; border-radius:10px;
-                            box-shadow:0 4px 12px rgba(0,0,0,0.12); background:rgba(255,255,255,0.85); padding:4px;" />
-            </div>
+            <style>
+            .beamer-top-right-logo {{
+                position: fixed;
+                top: 24px;
+                right: 28px;
+                z-index: 999990;
+                max-height: 220px;
+                max-width: 440px;
+                border-radius: 12px;
+                box-shadow: 0 4px 12px rgba(0,0,0,0.12);
+                background: white;
+                padding: 8px;
+                object-fit: contain;
+            }}
+            </style>
+            <img class="beamer-top-right-logo" src="data:image/png;base64,{b64}" />
             """,
             unsafe_allow_html=True,
         )
+
     else:
         st.markdown(
             f"""
