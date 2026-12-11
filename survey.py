@@ -664,10 +664,6 @@ def render_presentation_stage(survey_code: str, base_url: str, is_admin_preview=
         st.title(f"❓ {q_text}")
         st.caption(f"Umfrage-Code: {survey_code} | Typ: {q_type}")
 
-
-        c_live.execute("SELECT answer FROM responses WHERE question_id = ?", (q_id_now,))
-        answers = [r[0] for r in c_live.fetchall()]
-
         count_key = f"last_ans_count_{q_id_now}_{is_admin_preview}"
         if count_key not in st.session_state:
             st.session_state[count_key] = len(answers)
