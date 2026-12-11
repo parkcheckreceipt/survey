@@ -1119,14 +1119,19 @@ else:
                     return
                 curr_q_id, is_closed = res[0], bool(res[1])
 
-                c_part.execute(
-                    """INSERT INTO participants (survey_code, participant_id, participant_name, last_seen)
-                       VALUES (?, ?, ?, ?)
-                       ON CONFLICT(survey_code, participant_id) DO UPDATE SET
-                       participant_name = excluded.participant_name,
-                       last_seen = excluded.last_seen""",
-                    (survey_code, st.session_state.participant_id, st.session_state.participant_name, time.time()),
-                )
+                now = time.time()
+                p_name = st.session_state.participant_name
+                if (now - st.session_state.get("last_hb", 0) > 15) or (st.session_state.get("last_hb_name") != p_name):
+                    st.session_state["last_hb"] = now
+                    st.session_state["last_hb_name"] = p_name
+                    c_part.execute(
+                        """INSERT INTO participants (survey_code, participant_id, participant_name, last_seen)
+                           VALUES (?, ?, ?, ?)
+                           ON CONFLICT(survey_code, participant_id) DO UPDATE SET
+                           participant_name = excluded.participant_name,
+                           last_seen = excluded.last_seen""",
+                        (survey_code, st.session_state.participant_id, p_name, now),
+                    )
 
                 if not curr_q_id:
                     st.info("⏳ Bitte warten – der Administrator bereitet gerade die nächste Frage vor...")
