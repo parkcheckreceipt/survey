@@ -128,11 +128,11 @@ def render_bottom_left_brand_logo(is_mobile_participant=False):
     """Zeigt das 'free APP'-Logo dauerhaft unten links an."""
     if not BRAND_LOGO_B64 or BRAND_LOGO_B64.startswith("HIER_"):
         return
-    height = "36px" if is_mobile_participant else "58px"
+    height = "72px" if is_mobile_participant else "116px"
     bottom = "10px" if is_mobile_participant else "16px"
     left = "12px" if is_mobile_participant else "20px"
-    pad_box = "64px" if is_mobile_participant else "90px"
-    pad_img = "4px 8px" if is_mobile_participant else "6px 12px"
+    pad_box = "105px" if is_mobile_participant else "155px"
+    pad_img = "6px 12px" if is_mobile_participant else "8px 16px"
 
     st.markdown(
         f"""
@@ -147,7 +147,7 @@ def render_bottom_left_brand_logo(is_mobile_participant=False):
             object-fit: contain;
             background: rgba(255, 255, 255, 0.92);
             padding: {pad_img};
-            border-radius: 10px;
+            border-radius: 12px;
             box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
             pointer-events: none;
         }}
@@ -159,6 +159,7 @@ def render_bottom_left_brand_logo(is_mobile_participant=False):
         """,
         unsafe_allow_html=True,
     )
+
 
 
 def generate_unique_survey_code():
