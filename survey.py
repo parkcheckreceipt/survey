@@ -473,14 +473,13 @@ def trigger_beamer_effects(
     </script>
     """
     st.components.v1.html(html_payload, height=0, width=0)
-def render_top_right_logo(logo_bytes, is_preview=False):
-    if not logo_bytes:
+def render_top_right_logo_css(bg_b64: str, bg_mime: str, is_admin_preview: bool = False):
+    if not bg_b64:
         return
-    b64 = base64.b64encode(logo_bytes).decode()
-    if is_preview:
+    if is_admin_preview:
         st.markdown(
             f'<div style="text-align: right; margin-bottom: 10px;">'
-            f'<img src="data:image/png;base64,{b64}" style="max-height: 150px; max-width: 320px; border-radius: 10px; object-fit: contain;" />'
+            f'<img src="data:{bg_mime};base64,{bg_b64}" style="max-height: 200px; max-width: 400px; object-fit: contain; border-radius: 10px;" />'
             f'</div>',
             unsafe_allow_html=True,
         )
@@ -488,43 +487,19 @@ def render_top_right_logo(logo_bytes, is_preview=False):
         st.markdown(
             f"""
             <style>
-            .beamer-top-right-logo {{
-                position: fixed;
-                top: 24px;
-                right: 28px;
-                z-index: 999990;
-                max-height: 220px;
-                max-width: 440px;
-                border-radius: 12px;
-                box-shadow: 0 4px 12px rgba(0,0,0,0.12);
-                background: white;
-                padding: 8px;
-                object-fit: contain;
-            }}
-            </style>
-            <img class="beamer-top-right-logo" src="data:image/png;base64,{b64}" />
-            """,
-            unsafe_allow_html=True,
-        )
-
-    else:
-        st.markdown(
-            f"""
-            <style>
             .beamer-prominent-logo {{
                 position: fixed; top: 18px; right: 22px; z-index: 999990;
-                max-height: 150px; max-width: 300px; object-fit: contain;
+                max-height: 300px; max-width: 600px; object-fit: contain;
                 border-radius: 12px; background: rgba(255, 255, 255, 0.9);
-                padding: 6px 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+                padding: 8px 12px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
                 pointer-events: none;
             }}
-            .block-container {{ padding-right: 330px !important; }}
+            .block-container {{ padding-right: 630px !important; }}
             </style>
             <img class="beamer-prominent-logo" src="data:{bg_mime};base64,{bg_b64}" alt="Logo" />
             """,
             unsafe_allow_html=True,
         )
-
 
 def get_lobby_participants(survey_code: str) -> list:
     cutoff = time.time() - 45
