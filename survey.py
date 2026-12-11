@@ -175,10 +175,36 @@ def generate_unique_survey_code():
 
 @st.cache_data(show_spinner=False)
 def generate_qr(url: str) -> bytes:
-    qr = qrcode.QRCode(box_size=8, border=2)
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_H,
+        box_size=10,
+        border=2,
+    )
     qr.add_data(url)
     qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white")
+    img = qr.make_image(fill_color="black", back_color="white").convert("RGBA")
+
+    if BRAND_LOGO_B64 and not BRAND_LOGO_B64.startswith("HIER_"):
+        try:
+            logo_bytes = base64.b64decode(BRAND_LOGO_B64)
+            logo = Image.open(io.BytesIO(logo_bytes)).convert("RGBA")
+
+            qr_w, qr_h = img.size
+            max_logo_size = int(qr_w * 0.24)
+            logo.thumbnail((max_logo_size, max_logo_size), Image.Resampling.LANCZOS)
+
+            pad = 8
+            bg_w = logo.width + pad * 2
+            bg_h = logo.height + pad * 2
+            logo_bg = Image.new("RGBA", (bg_w, bg_h), (255, 255, 255, 255))
+            logo_bg.paste(logo, (pad, pad), mask=logo)
+
+            pos = ((qr_w - bg_w) // 2, (qr_h - bg_h) // 2)
+            img.paste(logo_bg, pos, mask=logo_bg)
+        except Exception:
+            pass
+
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
@@ -623,12 +649,8 @@ def render_presentation_stage(survey_code: str, base_url: str, is_admin_preview=
                 return
             q_type, q_text, q_opts, q_corr = q_row[0], q_row[1], json.loads(q_row[2]), q_row[3]
 
-            col_title, col_qr_mini = st.columns([4, 1])
-            with col_title:
-                st.title(f"❓ {q_text}")
-                st.caption(f"Umfrage-Code: {survey_code} | Typ: {q_type}")
-            with col_qr_mini:
-                st.image(generate_qr(join_url), width=105)
+            st.title(f"❓ {q_text}")
+            st.caption(f"Umfrage-Code: {survey_code} | Typ: {q_type}")
 
             c_live.execute("SELECT answer FROM responses WHERE question_id = ?", (q_id_now,))
             answers = [r[0] for r in c_live.fetchall()]
