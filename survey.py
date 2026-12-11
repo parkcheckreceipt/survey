@@ -497,7 +497,7 @@ def render_top_right_logo_css(bg_b64: str, bg_mime: str, is_admin_preview: bool 
                 padding: 8px 12px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
                 pointer-events: none;
             }}
-            .block-container {{ padding-right: 630px !important; }}
+            .block-container {{ padding-right: 22px !important; }}
             </style>
             <img class="beamer-prominent-logo" src="data:{bg_mime};base64,{bg_b64}" alt="Logo" />
             """,
@@ -586,49 +586,42 @@ def render_presentation_stage(survey_code: str, base_url: str, is_admin_preview=
             st.session_state[prev_q_key] = q_id_now
             fire_confetti = q_id_now == -1 and prev_q_val != -1 and not is_admin_preview
 
-            # 1. WARTERAUM / LOBBY
-            if not q_id_now:
-                last_rx_key = f"last_rx_id_{is_admin_preview}"
-                if last_rx_key not in st.session_state:
-                    c_live.execute("SELECT COALESCE(MAX(id), 0) FROM reactions WHERE survey_code = ?", (survey_code,))
-                    st.session_state[last_rx_key] = c_live.fetchone()[0]
+        # 1. WARTESAAL / LOBBY
+        if q_id_now is None:
+            col_instr, col_qr, col_lobby = st.columns([1.35, 1.0, 1.25], gap="medium")
 
-                c_live.execute(
-                    "SELECT id, emoji FROM reactions WHERE survey_code = ? AND id > ? ORDER BY id ASC",
-                    (survey_code, st.session_state[last_rx_key]),
-                )
-                new_rx_rows = c_live.fetchall()
-                new_emojis = []
-                if new_rx_rows:
-                    st.session_state[last_rx_key] = new_rx_rows[-1][0]
-                    if not is_admin_preview:
-                        new_emojis = [r[1] for r in new_rx_rows]
-                    c_live.execute("DELETE FROM reactions WHERE survey_code = ? AND created_at < ?", (survey_code, time.time() - 30))
-
-                if new_emojis:
-                    trigger_beamer_effects(reaction_emojis=new_emojis)
-
-                lobby_names = get_lobby_participants(survey_code)
+            with col_instr:
                 st.title(f"Willkommen zur Umfrage `{survey_code}` 👋")
-                col1, col2 = st.columns([2, 1])
-                with col1:
-                    st.markdown(
-                        f"""
-                        ### So nimmst du teil:
-                        1. Öffne am Smartphone oder Tablet: **{base_url}**
-                        2. Gib den Umfrage-Code **`{survey_code}`** ein *(oder scanne den QR-Code)*
-                        3. Trage deinen **Namen** ein und warte auf die erste Frage!
-                        """
+                st.subheader("So nimmst du teil:")
+                st.markdown(
+                    f"""
+                    1. Öffne am Smartphone oder Tablet: **{base_url}**
+                    2. Gib den Umfrage-Code **`{survey_code}`** ein *(oder scanne den QR-Code)*
+                    3. Trage deinen Namen ein und warte auf die erste Frage!
+                    """
+                )
+
+            with col_qr:
+                st.markdown('<div style="margin-top: 85px;"></div>', unsafe_allow_html=True)
+                st.image(generate_qr(join_url), width=230)
+
+            with col_lobby:
+                st.markdown('<div style="margin-top: 235px;"></div>', unsafe_allow_html=True)
+                lobby_users = get_lobby_participants(survey_code)
+                st.subheader(f"👥 Teilnehmer-Lobby ({len(lobby_users)} verbunden)")
+                if lobby_users:
+                    badges = " ".join(
+                        [
+                            f'<span style="display:inline-block; background:#eef2ff; color:#1e3a8a; '
+                            f'padding:6px 14px; margin:4px; border-radius:20px; font-weight:600; '
+                            f'font-size:1.05rem;">🙋 {u}</span>'
+                            for u in lobby_users
+                        ]
                     )
-                    st.divider()
-                    st.subheader(f"👥 Teilnehmer-Lobby ({len(lobby_names)} verbunden)")
-                    if lobby_names:
-                        st.markdown(" ".join([f"`{n}`" for n in lobby_names]))
-                    else:
-                        st.caption("Noch niemand in der Lobby – scanne rechts den QR-Code!")
-                with col2:
-                    st.image(generate_qr(join_url), width=280)
-                return
+                    st.markdown(badges, unsafe_allow_html=True)
+                else:
+                    st.info("Warte auf die ersten Teilnehmer...")
+            return
 
             # 2. RANGLISTE / SIEGEREHRUNG
             if q_id_now == -1:
