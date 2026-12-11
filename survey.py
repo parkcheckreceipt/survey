@@ -476,6 +476,7 @@ def trigger_beamer_effects(
     </script>
     """
     st.components.v1.html(html_payload, height=0, width=0)
+    
 def render_mobile_top_right_logo(bg_b64: str, bg_mime: str):
     if not bg_b64:
         return
@@ -505,6 +506,10 @@ def render_mobile_top_right_logo(bg_b64: str, bg_mime: str):
         unsafe_allow_html=True,
     )
 
+
+def render_top_right_logo_css(bg_b64: str, bg_mime: str, is_admin_preview: bool = False):
+    if not bg_b64:
+        return
     if is_admin_preview:
         st.markdown(
             f'<div style="text-align: right; margin-bottom: 10px;">'
