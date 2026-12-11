@@ -515,6 +515,21 @@ def get_lobby_participants(survey_code: str) -> list:
         )
         return [r[0] for r in c.fetchall() if r[0]]
 
+@st.cache_data(show_spinner=False, ttl=300)
+def build_wordcloud_png(answers_tuple: tuple) -> bytes:
+    import matplotlib.pyplot as plt
+    from wordcloud import WordCloud
+
+    text = " ".join(answers_tuple)
+    wc = WordCloud(width=900, height=450, background_color="white", colormap="viridis").generate(text)
+    fig, ax = plt.subplots(figsize=(10, 5))
+    ax.imshow(wc, interpolation="bilinear")
+    ax.axis("off")
+    buf = io.BytesIO()
+    fig.savefig(buf, format="PNG", bbox_inches="tight", pad_inches=0.1)
+    plt.close(fig)
+    return buf.getvalue()
+
 
 # ==============================================================================
 # PRÄSENTATIONS-ANSICHT (BEAMER & ADMIN-VORSCHAU)
@@ -708,7 +723,7 @@ def render_presentation_stage(survey_code: str, base_url: str, is_admin_preview=
                 st.bar_chart(df.set_index("Antwort"), height=400)
  
             elif q_type == "Wortwolke":
-                import matplotlib.pyplot as plt
+                st.image(build_wordcloud_png(tuple(answers)), use_container_width=True)
                 from wordcloud import WordCloud
 
                 text = " ".join(answers)
