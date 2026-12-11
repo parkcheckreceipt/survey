@@ -32,15 +32,16 @@ BRAND_LOGO_B64 = load_logo_b64()
 # ==============================================================================
 # DATENBANK-VERWALTUNG (THREAD- & CONCURRENCY-SICHER)
 # ==============================================================================
+
 @contextmanager
 def db_cursor():
     """Öffnet pro Abfrage eine saubere, isolierte SQLite-Verbindung mit WAL-Modus."""
     conn = sqlite3.connect(DB_FILE, timeout=20, check_same_thread=False)
-    conn.execute("PRAGMA journal_mode=WAL;")
-    conn.execute("PRAGMA synchronous=NORMAL;")
-    conn.execute("PRAGMA foreign_keys=ON;")
     try:
         cur = conn.cursor()
+        cur.execute("PRAGMA synchronous=NORMAL;")
+        cur.execute("PRAGMA cache_size=-32000;")
+        cur.execute("PRAGMA temp_store=MEMORY;")
         yield cur
         conn.commit()
     except Exception:
@@ -54,6 +55,7 @@ def db_cursor():
 def init_db():
     """Initialisiert Tabellen, Indizes und fehlende Spalten einmalig beim App-Start."""
     with db_cursor() as c:
+        c.execute("PRAGMA journal_mode=WAL;")
         c.execute("""CREATE TABLE IF NOT EXISTS surveys (
                         code TEXT PRIMARY KEY,
                         active_q_id INTEGER,
@@ -115,6 +117,7 @@ def init_db():
         c.execute("CREATE INDEX IF NOT EXISTS idx_questions_survey ON questions(survey_code)")
         c.execute("CREATE INDEX IF NOT EXISTS idx_responses_qid ON responses(question_id)")
         c.execute("CREATE INDEX IF NOT EXISTS idx_reactions_survey ON reactions(survey_code, id)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_participants_code ON participants(survey_code, last_seen)")
     return True
 
 
@@ -552,7 +555,7 @@ def render_presentation_stage(survey_code: str, base_url: str, is_admin_preview=
 
     join_url = f"{base_url.rstrip('/')}/?code={survey_code}"
 
-    @st.fragment(run_every="1.5s")
+    @st.fragment(run_every="2.5s")
     def live_stage_fragment():
         with db_cursor() as c_live:
             c_live.execute("SELECT active_q_id, is_revealed, sound_effect FROM surveys WHERE code = ?", (survey_code,))
@@ -865,7 +868,7 @@ elif admin_code:
     tab_ctrl, tab_new, tab_preview = st.tabs(["🎮 Regie & Fragenliste", "➕ Neue Frage erstellen", "👁️ Live-Vorschau (Beamer-Bild)"])
 
     with tab_ctrl:
-        @st.fragment(run_every="2s")
+        @st.fragment(run_every="3.5s")
         def admin_lobby_bar():
             names_now = get_lobby_participants(admin_code)
             if names_now:
