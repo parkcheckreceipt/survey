@@ -661,9 +661,6 @@ def render_presentation_stage(survey_code: str, base_url: str, is_admin_preview=
             c_live.execute("SELECT answer FROM responses WHERE question_id = ?", (q_id_now,))
             answers = [r[0] for r in c_live.fetchall()]
 
-        st.title(f"❓ {q_text}")
-        st.caption(f"Umfrage-Code: {survey_code} | Typ: {q_type}")
-
         count_key = f"last_ans_count_{q_id_now}_{is_admin_preview}"
         if count_key not in st.session_state:
             st.session_state[count_key] = len(answers)
@@ -678,7 +675,33 @@ def render_presentation_stage(survey_code: str, base_url: str, is_admin_preview=
                 )
 
         lobby_count = len(get_lobby_participants(survey_code))
-        st.metric("Eingegangene Antworten", f"{len(answers)} / {max(lobby_count, len(answers))}")
+
+        # KOPFBEREICH: Links Frage/Metrik | Mitte Lösung (neben Admin-Bild) | Rechts Platz für Admin-Bild
+        col_q_left, col_sol_mid, col_admin_spacer = st.columns([1.25, 1.1, 1.15], gap="medium")
+
+        with col_q_left:
+            st.title(f"❓ {q_text}")
+            st.caption(f"Umfrage-Code: {survey_code} | Typ: {q_type}")
+            st.metric("Eingegangene Antworten", f"{len(answers)} / {max(lobby_count, len(answers))}")
+
+        with col_sol_mid:
+            if revealed_now and q_corr and str(q_corr).strip():
+                display_solution = str(q_corr).strip()
+                if q_type == "Multiple-Choice":
+                    d_map = get_mc_display_map(q_opts.get("choices", []))
+                    for orig_c, disp_c in d_map.items():
+                        if orig_c.strip().lower() == display_solution.lower():
+                            display_solution = disp_c
+                            break
+                st.markdown(
+                    f"""
+                    <div style="background-color:#d4edda; border-left:8px solid #28a745; padding:18px 24px; border-radius:12px; margin-top:8px; box-shadow: 0 4px 12px rgba(0,0,0,0.06);">
+                        <span style="color:#155724; font-size:1.05rem; font-weight:700; text-transform:uppercase; letter-spacing:1px;">✅ Lösung</span><br>
+                        <span style="color:#155724; font-size:2.1rem; font-weight:800; line-height:1.2;">{display_solution}</span>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
 
         if not revealed_now:
             if q_type == "Multiple-Choice":
@@ -689,60 +712,32 @@ def render_presentation_stage(survey_code: str, base_url: str, is_admin_preview=
                 st.info("⏳ Abstimmung läuft – gib jetzt deine Antwort am Smartphone ein!")
             return
 
-        # AUFLÖSUNG
-        if q_corr and str(q_corr).strip():
-            display_solution = str(q_corr).strip()
-            if q_type == "Multiple-Choice":
-                d_map = get_mc_display_map(q_opts.get("choices", []))
-                for orig_c, disp_c in d_map.items():
-                    if orig_c.strip().lower() == display_solution.lower():
-                        display_solution = disp_c
-                        break
-            st.markdown(
-                f"""
-                <div style="background-color:#d4edda; border-left:8px solid #28a745; padding:18px 24px; border-radius:10px; margin:15px 0;">
-                    <span style="color:#155724; font-size:1.1rem; font-weight:600; text-transform:uppercase; letter-spacing:1px;">✅ Lösung</span><br>
-                    <span style="color:#155724; font-size:2.2rem; font-weight:800;">{display_solution}</span>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+        if not answers:
+            st.warning("Es wurden keine Antworten abgegeben.")
+            return
 
+        # AUSWERTUNG / DIAGRAMM
+        if q_type == "Multiple-Choice":
+            d_map = get_mc_display_map(q_opts.get("choices", []))
+            counts = {d_map[ch]: answers.count(ch) for ch in q_opts.get("choices", [])}
+            df = pd.DataFrame(list(counts.items()), columns=["Antwort", "Stimmen"])
+            st.bar_chart(df.set_index("Antwort"), height=330)
 
-            if not answers:
-                st.warning("Es wurden keine Antworten abgegeben.")
-                return
+        elif q_type == "Wortwolke":
+            st.image(build_wordcloud_png(tuple(answers)), use_container_width=True)
 
-            if q_type == "Multiple-Choice":
-                d_map = get_mc_display_map(q_opts.get("choices", []))
-                counts = {d_map[ch]: answers.count(ch) for ch in q_opts.get("choices", [])}
-                df = pd.DataFrame(list(counts.items()), columns=["Antwort", "Stimmen"])
-                st.bar_chart(df.set_index("Antwort"), height=400)
- 
-            elif q_type == "Wortwolke":
-                st.image(build_wordcloud_png(tuple(answers)), use_container_width=True)
-                from wordcloud import WordCloud
+        elif q_type == "Schätzfrage (Skala)":
+            nums = [float(a) for a in answers]
+            avg = sum(nums) / len(nums)
+            st.subheader(f"📊 Durchschnitt: **{avg:.1f}**")
+            df = pd.DataFrame(nums, columns=["Schätzung"])
+            st.bar_chart(df["Schätzung"].value_counts().sort_index(), height=310)
 
-                text = " ".join(answers)
-                wc = WordCloud(width=900, height=450, background_color="white", colormap="viridis").generate(text)
-                fig, ax = plt.subplots(figsize=(10, 5))
-                ax.imshow(wc, interpolation="bilinear")
-                ax.axis("off")
-                st.pyplot(fig)
-                plt.close(fig)
-
-            elif q_type == "Schätzfrage (Skala)":
-                nums = [float(a) for a in answers]
-                avg = sum(nums) / len(nums)
-                st.subheader(f"📊 Durchschnitt: **{avg:.1f}**")
-                df = pd.DataFrame(nums, columns=["Schätzung"])
-                st.bar_chart(df["Schätzung"].value_counts().sort_index(), height=350)
-
-            elif q_type == "Offener Text":
-                cols = st.columns(3)
-                for idx, ans in enumerate(reversed(answers)):
-                    with cols[idx % 3]:
-                        st.info(ans)
+        elif q_type == "Offener Text":
+            cols = st.columns(3)
+            for idx, ans in enumerate(reversed(answers)):
+                with cols[idx % 3]:
+                    st.info(ans)
 
     live_stage_fragment()
 # ==============================================================================
