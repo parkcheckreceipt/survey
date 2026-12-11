@@ -629,16 +629,18 @@ def render_presentation_stage(survey_code: str, base_url: str, is_admin_preview=
                 trigger_beamer_effects(sound_name="Applaus", trigger_confetti=True, play_sound=True)
 
             st.title("🏆 Aktuelle Rangliste & Punkte")
-            c_live.execute(
-                """SELECT r.participant_name, SUM(r.points) as total_pts, COUNT(CASE WHEN r.points > 0 THEN 1 END) as hits
-                   FROM responses r
-                   JOIN questions q ON r.question_id = q.id
-                   WHERE q.survey_code = ?
-                   GROUP BY r.participant_name
-                   ORDER BY total_pts DESC, hits DESC""",
-                (survey_code,),
-            )
-            ranking = c_live.fetchall()
+            with db_cursor() as c_live:
+                c_live.execute(
+                    """SELECT r.participant_name, SUM(r.points) as total_pts, COUNT(CASE WHEN r.points > 0 THEN 1 END) as hits
+                       FROM responses r
+                       JOIN questions q ON r.question_id = q.id
+                       WHERE q.survey_code = ?
+                       GROUP BY r.participant_name
+                       ORDER BY total_pts DESC, hits DESC""",
+                    (survey_code,),
+                )
+                ranking = c_live.fetchall()
+
             if not ranking:
                 st.info("Noch keine Punkte vorhanden.")
             else:
@@ -649,14 +651,19 @@ def render_presentation_stage(survey_code: str, base_url: str, is_admin_preview=
             return
 
         # 3. AKTIVE FRAGE
-        c_live.execute("SELECT q_type, q_text, options, correct_answer FROM questions WHERE id = ?", (q_id_now,))
-        q_row = c_live.fetchone()
-        if not q_row:
-            return
-        q_type, q_text, q_opts, q_corr = q_row[0], q_row[1], json.loads(q_row[2]), q_row[3]
+        with db_cursor() as c_live:
+            c_live.execute("SELECT q_type, q_text, options, correct_answer FROM questions WHERE id = ?", (q_id_now,))
+            q_row = c_live.fetchone()
+            if not q_row:
+                return
+            q_type, q_text, q_opts, q_corr = q_row[0], q_row[1], json.loads(q_row[2]), q_row[3]
+
+            c_live.execute("SELECT answer FROM responses WHERE question_id = ?", (q_id_now,))
+            answers = [r[0] for r in c_live.fetchall()]
 
         st.title(f"❓ {q_text}")
         st.caption(f"Umfrage-Code: {survey_code} | Typ: {q_type}")
+
 
         c_live.execute("SELECT answer FROM responses WHERE question_id = ?", (q_id_now,))
         answers = [r[0] for r in c_live.fetchall()]
